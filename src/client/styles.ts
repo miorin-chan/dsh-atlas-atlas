@@ -28,6 +28,14 @@ export const CSS = `
   letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
 }
+.dsh-atlas-manager-heading-actions {
+  display: flex;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+.dsh-atlas-manager-heading-actions:empty {
+  display: none;
+}
 .dsh-atlas-expand-all {
   display: inline-grid;
   place-items: center;

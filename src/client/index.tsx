@@ -249,7 +249,7 @@ export function apply(ctx: ClientContext): void {
     return <IconRightUpOutlineRegular size={12} aria-hidden />
   }
 
-  function AtlasPanel({ useRemoteAccess, renderFactorySlot }: PanelProps) {
+  function AtlasPanel({ view, useRemoteAccess, renderFactorySlot }: PanelProps) {
     const canList = useRemoteAccess('pluginManager/listBundles')
     const canToggle = useRemoteAccess('pluginManager/setBundleEnabled')
     const canToggleMembers = useRemoteAccess('pluginManager/setPluginEnabled')
@@ -413,6 +413,9 @@ export function apply(ctx: ClientContext): void {
                 onClick={toggleExpandAll}
               />
             </Tooltip>
+          )}
+          {view === 'page' && renderFactorySlot !== undefined && (
+            <div className="dsh-atlas-manager-heading-actions">{renderFactorySlot(DEV_SHORTCUT_FACTORY, {})}</div>
           )}
         </div>
         <ul className="dsh-atlas-manager-list" data-atlas-panel="bundles" aria-labelledby={listId}>
@@ -633,7 +636,6 @@ export function apply(ctx: ClientContext): void {
     const panel = ctx.slots.inject(CONFIG_SLOT, () => ctx.slots.register({ name: CONFIG_SLOT, key: PACKAGE }, (props: PanelProps) => (
       <>
         <style>{CSS}</style>
-        {props.view === 'page' && props.renderFactorySlot?.(DEV_SHORTCUT_FACTORY, {})}
         <AtlasPanel {...props} />
       </>
     )))

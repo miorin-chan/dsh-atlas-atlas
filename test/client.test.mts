@@ -737,8 +737,11 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
       disposeShortcut = ctx.slots.registerFactory({ name: 'dsh-atlas-dev.manager-shortcut', scope: 'root' } as never,
         (() => createElement('button', shortcutSelector, 'Development Modular Improvement Plan')) as never)
     })
-    const pageOrder = renderer!.root.findAll(node => node.props['data-test-dev-shortcut'] === '' || node.props['data-atlas-manager'] === '')
-    assert.deepEqual(pageOrder.map(node => node.type), ['button', 'div'])
+    const headingRow = renderer!.root.findByProps({ className: 'dsh-atlas-manager-heading-row' })
+    const headingOrder = headingRow.findAll(node => node.type === 'h4' || node.props['data-test-dev-shortcut'] === '')
+    assert.deepEqual(headingOrder.map(node => node.type), ['h4', 'button'])
+    const headingActions = headingRow.findByProps({ className: 'dsh-atlas-manager-heading-actions' })
+    assert.equal(headingActions.findAllByProps(shortcutSelector).length, 1)
     await act(async () => { disposeShortcut!() })
     assert.equal(renderer!.root.findAllByProps(shortcutSelector).length, 0)
     const listAtlasToggle = renderer!.root.findByProps({ 'data-atlas-settings-toggle': '@miorin/dsh-atlas-list' })
