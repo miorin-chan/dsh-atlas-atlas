@@ -110,7 +110,9 @@ const testPrimitivesStub = {
 
 const plugin = registration!.factory(id => id === '@deepseek-ai/dsh-client-ui-primitives' ? testPrimitivesStub : testRequire(id))
 
-test('mounts the panel and installed-dev shortcut, validates 8 locales, and disposes cleanly', async () => {
+test('mounts the panel and installed-dev shortcut, validates 8 locales, and disposes cleanly', async ({ mock }) => {
+  const discovery = Promise.withResolvers<Response>()
+  mock.method(globalThis, 'fetch', () => discovery.promise)
   const effects: Array<() => void> = []
   const subscriptions = new Map<string, () => void>()
   const slots = new Map<string, { name: string; options: Record<string, unknown>; render: (p: Record<string, unknown>) => unknown }>()
@@ -197,6 +199,7 @@ test('mounts the panel and installed-dev shortcut, validates 8 locales, and disp
   await refresh()
   assert.equal(view.toJSON(), null)
   act(() => view.unmount())
+  discovery.resolve(Response.json({ ok: true, value: [] }))
 
   const labels = locales.get('dsh-atlas-atlas')!
   const listTitles: Record<string, string> = {

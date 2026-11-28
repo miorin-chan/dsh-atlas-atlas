@@ -123,14 +123,10 @@ export function apply(ctx: ClientContext): void {
   async function refresh(): Promise<void> {
     const id = ++refreshId
     let inventory: Inventory = 'failed'
-    let discovered: readonly DiscoveredAggregate[] = []
+    const discovery = fetchDiscoveredAggregates()
     try {
-      const [bundleResult, discoveredList] = await Promise.all([
-        manager.listBundles(),
-        fetchDiscoveredAggregates(),
-      ])
+      const bundleResult = await manager.listBundles()
       if (bundleResult.ok) inventory = bundleResult.value
-      discovered = discoveredList
     } catch {
       // A failed or disconnected read is retried on request or reconnection.
     }
@@ -149,7 +145,9 @@ export function apply(ctx: ClientContext): void {
         }
       }
     }
-    update({ inventory, discovered, notices })
+    update({ inventory, notices })
+    const discovered = await discovery
+    if (id === refreshId) update({ discovered })
   }
 
   async function toggle(atlas: Atlas, enabled: boolean): Promise<void> {
