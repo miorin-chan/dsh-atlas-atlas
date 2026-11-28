@@ -3,7 +3,7 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { BundleInfo, ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type { PluginConfigViewProps, PluginDetailProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
   Button,
   IconChevronRightOutlineRegular,
@@ -42,6 +42,8 @@ import { CSS } from './styles.js'
 
 const NS = 'dsh-atlas-atlas'
 const CONFIG_SLOT = 'plugins.bundle.config'
+const DETAIL_ACTION_SLOT = 'plugins.detail.actions'
+const DEV_BUNDLE = '@miorin/dsh-atlas-dev'
 const ATLASES = Object.keys(ATLAS_BUNDLES) as Atlas[]
 const OFFICIAL_ATLAS_SET = new Set<string>(Object.values(ATLAS_BUNDLES))
 export const inject = ['locale', 'slots', 'remote', 'remote.pluginManager']
@@ -54,6 +56,7 @@ type ClientContext = Pick<Context, 'effect' | 'on'> & Partial<Pick<Context, 'get
 type PanelProps = PluginConfigViewProps
   & Pick<PropsRuntime<typeof CONFIG_SLOT>, 'useRemoteAccess'>
   & Partial<PropsRenderFactories>
+type DevShortcutProps = PluginDetailProps & Pick<PropsRuntime<typeof DETAIL_ACTION_SLOT>, 'useRemoteAccess'>
 type Inventory = readonly BundleInfo[] | 'failed' | undefined
 interface Snapshot {
   readonly inventory: Inventory
@@ -103,7 +106,7 @@ export function apply(ctx: ClientContext): void {
   const listeners = new Set<() => void>()
   let snapshot: Snapshot = { inventory: undefined, discovered: [], notices: {} }
   let refreshId = 0
-  let observing = false
+  let observers = 0
   let disposed = false
 
   function update(change: Partial<Snapshot>): void {
@@ -173,6 +176,36 @@ export function apply(ctx: ClientContext): void {
   const subscribeLocale = (listener: () => void) => ctx.locale.subscribe(listener)
   const localeSnapshot = () => ctx.locale.getSnapshot()
   const getPluginNavigation = () => (typeof ctx.get === 'function' ? ctx.get('pluginNavigation') : undefined)
+
+  function useInventorySnapshot(canList: boolean): Snapshot {
+    const current = useSyncExternalStore(subscribe, () => snapshot)
+    useEffect(() => {
+      if (!canList) return
+      if (++observers === 1) void refresh()
+      return () => {
+        if (--observers !== 0) return
+        ++refreshId
+        update({ inventory: undefined })
+      }
+    }, [canList])
+    return current
+  }
+
+  function DevShortcut({ useRemoteAccess }: DevShortcutProps) {
+    const canList = useRemoteAccess('pluginManager/listBundles')
+    const { inventory } = useInventorySnapshot(canList)
+    useSyncExternalStore(subscribeLocale, localeSnapshot)
+    if (!canList || inventory === undefined || inventory === 'failed') return null
+    const dev = inventory.find(bundle => bundle.name === DEV_BUNDLE && bundle.installed)
+    const navigation = getPluginNavigation()
+    if (!dev || typeof navigation?.openBundle !== 'function') return null
+    const title = dev.meta?.title ? ctx.locale.resolveText(dev.meta.title) : dev.name
+    return (
+      <Button variant="ghost" size="sm" icon={<OpenDetailsIcon />} onClick={() => navigation.openBundle(DEV_BUNDLE)}>
+        {title}
+      </Button>
+    )
+  }
 
   function NoticeLine({ notice }: { notice: Notice }) {
     const { kind } = notice
@@ -255,7 +288,7 @@ export function apply(ctx: ClientContext): void {
     const memberStatus = useRef<Partial<Record<Atlas, HTMLDivElement | null>>>({})
     const [expandedBundles, setExpandedBundles] = useState<Readonly<Record<string, true>>>({})
     const [expandCommand, setExpandCommand] = useState<{ readonly action: 'expand' | 'collapse'; readonly seq: number }>()
-    const { inventory, discovered, activity, notices } = useSyncExternalStore(subscribe, () => snapshot)
+    const { inventory, discovered, activity, notices } = useInventorySnapshot(canList)
     useSyncExternalStore(subscribeLocale, localeSnapshot)
     const listId = useId()
 
@@ -266,13 +299,6 @@ export function apply(ctx: ClientContext): void {
     ]
     const settingsByPackage = useAggregateSettingsMap(ctx.slots, trackedPackages)
     const canNavigate = typeof getPluginNavigation()?.openBundle === 'function'
-
-    useEffect(() => {
-      if (!canList) return
-      observing = true
-      void refresh()
-      return () => { observing = false }
-    }, [canList])
 
     if (!canList) return <p className="dsh-atlas-manager-status">{t('readDenied')}</p>
     if (inventory === undefined) return <p className="dsh-atlas-manager-status" role="status">{t('loading')}</p>
@@ -622,7 +648,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, LABELS), `${NS}: locale`)
   ctx.effect(() => {
     const refreshIfObserved = () => {
-      if (observing) void refresh()
+      if (observers > 0) void refresh()
     }
     const changed = ctx.remote.$on('plugin-manager/changed', refreshIfObserved)
     const reset = ctx.on('connection/reset', refreshIfObserved)
@@ -633,8 +659,18 @@ export function apply(ctx: ClientContext): void {
       </>
     )))
 
+    const shortcut = ctx.slots.inject(DETAIL_ACTION_SLOT, () => ctx.slots.register({
+      name: DETAIL_ACTION_SLOT,
+      id: `${PACKAGE}:open-dev-details`,
+    }, (props: DevShortcutProps) => (
+      props.subject.kind === 'bundle' && props.subject.pkg.name === PACKAGE && props.subject.pkg.installed
+        ? <DevShortcut {...props} />
+        : null
+    )))
+
     return () => {
       disposed = true
+      shortcut()
       panel()
       reset()
       changed()
