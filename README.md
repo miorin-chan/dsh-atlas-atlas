@@ -22,8 +22,6 @@ Turning a bundle off keeps the installed copy and its plugin settings.
 For local repository switching across `@miorin/dsh-atlas-atlas`, aggregate bundles, and individual sub-plugins,
 install [Development Modular Improvement Plan](../dsh-atlas-dev/README.md) (`@miorin/dsh-atlas-dev`)
 in a developer profile.
-Once installed, its shortcut appears at the top of the Atlas detail page even
-if the optional development bundle is disabled.
 
 ## Screenshots
 

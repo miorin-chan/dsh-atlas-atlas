@@ -110,42 +110,21 @@ const testPrimitivesStub = {
 
 const plugin = registration!.factory(id => id === '@deepseek-ai/dsh-client-ui-primitives' ? testPrimitivesStub : testRequire(id))
 
-test('mounts the panel and installed-dev shortcut, validates 8 locales, and disposes cleanly', async ({ mock }) => {
-  const discovery = Promise.withResolvers<Response>()
-  mock.method(globalThis, 'fetch', () => discovery.promise)
+test('mounts only plugins.bundle.config, validates 8 locales, and disposes cleanly', () => {
   const effects: Array<() => void> = []
-  const subscriptions = new Map<string, () => void>()
+  const subscriptions = new Set<string>()
   const slots = new Map<string, { name: string; options: Record<string, unknown>; render: (p: Record<string, unknown>) => unknown }>()
   const locales = new Map<string, Record<string, Record<string, string>>>()
-  const subscribe = (event: string, listener: () => void) => {
-    subscriptions.set(event, listener)
+  const subscribe = (event: string) => {
+    subscriptions.add(event)
     return () => subscriptions.delete(event)
   }
-  const managerName = '@miorin/dsh-atlas-atlas'
-  const devName = '@miorin/dsh-atlas-dev'
-  const devTitle = '开发模块化改良计划'
-  const opened: string[] = []
-  let devInstalled = false
-  let devEnabled = false
-  let inventoryReads = 0
   const ctx = {
     effect(install: () => () => void) { effects.push(install()) },
     on: subscribe,
-    get: (name: string) => name === 'pluginNavigation' ? { openBundle: (bundle: string) => opened.push(bundle) } : undefined,
-    remote: {
-      pluginManager: {
-        async listBundles() {
-          inventoryReads++
-          return { ok: true, value: [{ name: devName, installed: devInstalled, enabled: devEnabled, meta: { title: devTitle } }] }
-        },
-      },
-      $on: subscribe,
-    },
+    remote: { pluginManager: {}, $on: subscribe },
     locale: {
       bind: () => (key: string) => key,
-      subscribe: () => () => {},
-      getSnapshot: () => 'zh',
-      resolveText: (title: string) => title,
       register(namespace: string, labels: Record<string, Record<string, string>>) {
         locales.set(namespace, labels)
         return () => locales.delete(namespace)
@@ -153,7 +132,7 @@ test('mounts the panel and installed-dev shortcut, validates 8 locales, and disp
     },
     slots: {
       inject(slot: string, register: () => () => void) {
-        assert.ok(['plugins.bundle.config', 'plugins.detail.actions'].includes(slot))
+        assert.equal(slot, 'plugins.bundle.config')
         return register()
       },
       register(options: Record<string, unknown>, render: (p: Record<string, unknown>) => unknown) {
@@ -166,40 +145,8 @@ test('mounts the panel and installed-dev shortcut, validates 8 locales, and disp
   plugin.apply(ctx)
 
   assert.equal(slots.get('plugins.bundle.config:@miorin/dsh-atlas-atlas')?.name, 'plugins.bundle.config')
-  const shortcut = slots.get(`plugins.detail.actions:${managerName}:open-dev-details`)
-  assert.ok(shortcut)
-  assert.equal(slots.size, 2)
-  assert.deepEqual([...subscriptions.keys()].sort(), ['connection/reset', 'plugin-manager/changed'])
-
-  const subject = { kind: 'bundle', pkg: { name: managerName, installed: true } }
-  const viewFor = (target: Record<string, unknown>, canList = true) =>
-    createElement(shortcut.render as never, { subject: target, useRemoteAccess: () => canList })
-  let view!: ReturnType<typeof create>
-  await act(async () => { view = create(viewFor({ ...subject, pkg: { ...subject.pkg, name: devName } })) })
-  assert.equal(view.toJSON(), null)
-  await act(async () => { view.update(viewFor({ ...subject, kind: 'row' })) })
-  assert.equal(view.toJSON(), null)
-  await act(async () => { view.update(viewFor(subject, false)) })
-  assert.equal(view.toJSON(), null)
-  assert.equal(inventoryReads, 0)
-
-  await act(async () => { view.update(viewFor(subject)) })
-  assert.equal(view.toJSON(), null)
-  devInstalled = true
-  const refresh = () => act(async () => { subscriptions.get('plugin-manager/changed')!() })
-  await refresh()
-  const button = view.root.findByType('button')
-  assert.ok(button.children.includes(devTitle))
-  act(() => button.props.onClick())
-  assert.deepEqual(opened, [devName])
-  devEnabled = true
-  await refresh()
-  assert.ok(view.root.findByType('button').children.includes(devTitle))
-  devInstalled = false
-  await refresh()
-  assert.equal(view.toJSON(), null)
-  act(() => view.unmount())
-  discovery.resolve(Response.json({ ok: true, value: [] }))
+  assert.equal(slots.size, 1)
+  assert.deepEqual([...subscriptions].sort(), ['connection/reset', 'plugin-manager/changed'])
 
   const labels = locales.get('dsh-atlas-atlas')!
   const listTitles: Record<string, string> = {
@@ -253,7 +200,7 @@ test('mounts the panel and installed-dev shortcut, validates 8 locales, and disp
   assert.equal(subscriptions.size, 0)
 })
 
-test('renders seven Atlas switches and discovered aggregates without local-dev controls or status badges', async () => {
+test('renders seven Atlas switches and discovered aggregates without local-dev inputs or detail slots', async () => {
   const effects: Array<() => void> = []
   const fetchUrls: string[] = []
   const originalFetch = globalThis.fetch
