@@ -42,6 +42,7 @@ import { CSS } from './styles.js'
 
 const NS = 'dsh-atlas-atlas'
 const CONFIG_SLOT = 'plugins.bundle.config'
+const DEV_SHORTCUT_FACTORY = 'dsh-atlas-dev.manager-shortcut'
 const ATLASES = Object.keys(ATLAS_BUNDLES) as Atlas[]
 const OFFICIAL_ATLAS_SET = new Set<string>(Object.values(ATLAS_BUNDLES))
 export const inject = ['locale', 'slots', 'remote', 'remote.pluginManager']
@@ -93,6 +94,9 @@ async function fetchDiscoveredAggregates(signal?: AbortSignal): Promise<readonly
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface SlotFactoryMap {
+    'dsh-atlas-dev.manager-shortcut': { scope: 'root' }
+  }
   interface LocaleNamespaceMap {
     'dsh-atlas-atlas': AtlasLabelKey
   }
@@ -629,6 +633,7 @@ export function apply(ctx: ClientContext): void {
     const panel = ctx.slots.inject(CONFIG_SLOT, () => ctx.slots.register({ name: CONFIG_SLOT, key: PACKAGE }, (props: PanelProps) => (
       <>
         <style>{CSS}</style>
+        {props.view === 'page' && props.renderFactorySlot?.(DEV_SHORTCUT_FACTORY, {})}
         <AtlasPanel {...props} />
       </>
     )))

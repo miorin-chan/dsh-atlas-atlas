@@ -429,6 +429,7 @@ test('expands indented aggregate settings inline under bundle title subheadings 
   const Panel = slots.get('plugins.bundle.config')!
   const factoryCalls: Array<{ name: string; inputProps: Record<string, unknown> }> = []
   const renderFactorySlot = (name: string, inputProps: Record<string, unknown>) => {
+    if (name === 'dsh-atlas-dev.manager-shortcut') return null
     factoryCalls.push({ name, inputProps })
     return createElement('div', { 'data-rendered-factory': name }, name)
   }
@@ -729,6 +730,17 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
     assert.equal(renderer!.root.findAllByProps({ role: 'tab' }).length, 0)
     assert.equal(renderer!.root.findAllByProps({ 'data-atlas-section': 'settings' }).length, 0)
     assert.ok(renderer!.root.findByProps({ 'data-atlas-panel': 'bundles' }))
+    const shortcutSelector = { 'data-test-dev-shortcut': '' }
+    assert.equal(renderer!.root.findAllByProps(shortcutSelector).length, 0)
+    let disposeShortcut: (() => void) | undefined
+    await act(async () => {
+      disposeShortcut = ctx.slots.registerFactory({ name: 'dsh-atlas-dev.manager-shortcut', scope: 'root' } as never,
+        (() => createElement('button', shortcutSelector, 'Development Modular Improvement Plan')) as never)
+    })
+    const pageOrder = renderer!.root.findAll(node => node.props['data-test-dev-shortcut'] === '' || node.props['data-atlas-manager'] === '')
+    assert.deepEqual(pageOrder.map(node => node.type), ['button', 'div'])
+    await act(async () => { disposeShortcut!() })
+    assert.equal(renderer!.root.findAllByProps(shortcutSelector).length, 0)
     const listAtlasToggle = renderer!.root.findByProps({ 'data-atlas-settings-toggle': '@miorin/dsh-atlas-list' })
     assert.equal(listAtlasToggle.props['aria-expanded'], false)
     assert.equal(renderer!.root.findAllByProps({ 'data-atlas-settings-body': '@miorin/dsh-atlas-list' }).length, 0)

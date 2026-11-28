@@ -36,6 +36,8 @@
 本地源码切换、聚合包 overlay 组装以及逐个子插件的 npm/本地切换能力已拆出到独立开发者插件
 [开发模块化改良计划](../../dsh-atlas-dev/docs/README.md)（`@miorin/dsh-atlas-dev`），使本管理器保持零运行时依赖，
 同时让 `@miorin/dsh-atlas-dev` 能够直接切换 `@miorin/dsh-atlas-atlas` 自身的安装来源。
+总管理卡在设置列表正上方尝试渲染 `dsh-atlas-dev.manager-shortcut` Factory。
+开发插件启用时注册该 Factory，未注册时此处不渲染内容。
 
 ## 成员图标
 
