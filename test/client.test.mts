@@ -939,3 +939,71 @@ test('navigates to bundle detail pages and confirms uninstall with native Modal'
     for (const dispose of effects.reverse()) dispose()
   }
 })
+
+test('gates plugins.bundle.config to view === page so summary returns null without mounting style or loading bundles', async () => {
+  const effects: Array<() => void> = []
+  let listBundlesCalls = 0
+  let fetchCalls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => {
+    fetchCalls += 1
+    return { async json() { return { ok: true, value: [] } } } as unknown as Response
+  }) as unknown as typeof fetch
+
+  const slots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  plugin.apply({
+    effect(install: () => () => void) { effects.push(install()) },
+    on: () => () => {},
+    remote: {
+      pluginManager: {
+        async listBundles() {
+          listBundlesCalls += 1
+          return { ok: true, value: [] }
+        },
+      },
+      $on: () => () => {},
+    },
+    locale: {
+      bind: () => (key: string) => key,
+      resolveText: (value: unknown) => String(value),
+      register: () => () => {},
+      subscribe: () => () => {},
+      getSnapshot: () => 'en',
+    },
+    slots: {
+      inject: (_: string, register: () => () => void) => register(),
+      register(options: { name: string }, render: (props: Record<string, unknown>) => unknown) {
+        slots.set(options.name, render)
+        return () => { slots.delete(options.name) }
+      },
+    },
+  })
+
+  const Panel = slots.get('plugins.bundle.config')!
+  let summaryView: ReturnType<typeof create> | undefined
+  let pageView: ReturnType<typeof create> | undefined
+  try {
+    await act(async () => {
+      summaryView = create(createElement(Panel as never, { view: 'summary', useRemoteAccess: () => true }))
+    })
+    assert.equal(summaryView!.toJSON(), null)
+    assert.equal(summaryView!.root.children.length, 0)
+    assert.equal(summaryView!.root.findAllByType('style').length, 0)
+    assert.equal(listBundlesCalls, 0)
+    assert.equal(fetchCalls, 0)
+
+    await act(async () => {
+      pageView = create(createElement(Panel as never, { view: 'page', useRemoteAccess: () => true }))
+    })
+    assert.notEqual(pageView!.toJSON(), null)
+    assert.equal(pageView!.root.findAllByType('style').length, 1)
+    assert.equal(listBundlesCalls, 1)
+    assert.equal(fetchCalls, 1)
+    assert.ok(pageView!.root.findByProps({ 'data-atlas-panel': 'bundles' }))
+  } finally {
+    globalThis.fetch = originalFetch
+    if (summaryView !== undefined) act(() => summaryView.unmount())
+    if (pageView !== undefined) act(() => pageView.unmount())
+    for (const dispose of effects.reverse()) dispose()
+  }
+})

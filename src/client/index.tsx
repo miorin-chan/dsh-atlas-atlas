@@ -633,12 +633,15 @@ export function apply(ctx: ClientContext): void {
     }
     const changed = ctx.remote.$on('plugin-manager/changed', refreshIfObserved)
     const reset = ctx.on('connection/reset', refreshIfObserved)
-    const panel = ctx.slots.inject(CONFIG_SLOT, () => ctx.slots.register({ name: CONFIG_SLOT, key: PACKAGE }, (props: PanelProps) => (
-      <>
-        <style>{CSS}</style>
-        <AtlasPanel {...props} />
-      </>
-    )))
+    const panel = ctx.slots.inject(CONFIG_SLOT, () => ctx.slots.register({ name: CONFIG_SLOT, key: PACKAGE }, (props: PanelProps) => {
+      if (props.view !== 'page') return null
+      return (
+        <>
+          <style>{CSS}</style>
+          <AtlasPanel {...props} />
+        </>
+      )
+    }))
 
     return () => {
       disposed = true
