@@ -18,6 +18,10 @@ Disable standalone VCS Panel, Sideby Note, or Resonance mode bundles
 before enabling Continuity, and disable standalone visual plugins (or an older List Atlas
 that still includes Peak pricing timeline) before enabling Visual.
 Turning a bundle off keeps the installed copy and its plugin settings.
+After upgrading or switching DSH versions, use **Check version alignment** at the top
+of the manager page to inspect the target DSH version and preview every planned upgrade
+or downgrade across your installed official Atlas bundles before confirming execution (local `link:` checkouts
+and uninstalled bundles are skipped).
 
 For local repository switching across `@miorin/dsh-atlas-atlas`, aggregate bundles, and individual sub-plugins,
 install [Development Modular Improvement Plan](../dsh-atlas-dev/README.md) (`@miorin/dsh-atlas-dev`)

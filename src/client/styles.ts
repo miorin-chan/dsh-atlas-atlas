@@ -68,6 +68,95 @@ export const CSS = `
   font-weight: 600;
   color: var(--dsw-alias-label-secondary);
 }
+.dsh-atlas-align-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  margin: 4px 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 2.5%, transparent);
+}
+.dsh-atlas-align-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.dsh-atlas-align-target {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-atlas-align-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dsh-atlas-align-modal-body {
+  display: grid;
+  gap: 12px;
+  max-height: 56vh;
+  overflow-y: auto;
+}
+.dsh-atlas-align-group {
+  display: grid;
+  gap: 6px;
+}
+.dsh-atlas-align-group-title {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-atlas-align-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.dsh-atlas-align-item {
+  display: grid;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: 7px;
+}
+.dsh-atlas-align-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-atlas-align-pkg {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-tertiary);
+}
+.dsh-atlas-align-meta {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.dsh-atlas-align-item[data-align-skipped] .dsh-atlas-align-item-head {
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-atlas-align-item[data-align-skipped] .dsh-atlas-align-meta {
+  color: var(--dsw-alias-label-tertiary);
+}
 .dsh-atlas-manager-list {
   list-style: none;
   margin: 0;

@@ -1,12 +1,25 @@
 import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { parseSemver } from './alignment.js'
 import { PACKAGE, type DiscoveredAggregate } from './atlas.js'
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : undefined
+}
+
+export async function readDshRuntimeVersion(installAnchor: string | undefined): Promise<string | undefined> {
+  if (typeof installAnchor !== 'string' || installAnchor.trim() === '') return undefined
+  const manifestPath = installAnchor.endsWith('.json') ? installAnchor : join(installAnchor, 'package.json')
+  try {
+    const manifest = asRecord(JSON.parse(await readFile(manifestPath, 'utf8')))
+    const version = manifest?.version
+    return typeof version === 'string' && parseSemver(version) !== undefined ? version.trim() : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function resolveBundleRoot(profileDir: string, bundle: Pick<BundleInfo, 'name' | 'source'>): string | undefined {

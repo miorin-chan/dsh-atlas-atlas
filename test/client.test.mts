@@ -66,6 +66,7 @@ const testPrimitivesStub = {
     title,
     tone,
     description,
+    children,
     footer,
     closeLabel,
   }: Record<string, unknown>) => (open
@@ -76,7 +77,7 @@ const testPrimitivesStub = {
       'aria-label': title,
       'aria-description': description,
       onClose,
-    }, footer as never)
+    }, children as never, footer as never)
     : null),
   PluginArtworkSubagent: () => null,
   StateDot: ({ state, size, className }: Record<string, unknown>) => createElement('span', {
@@ -1004,6 +1005,224 @@ test('gates plugins.bundle.config to view === page so summary returns null witho
     globalThis.fetch = originalFetch
     if (summaryView !== undefined) act(() => summaryView.unmount())
     if (pageView !== undefined) act(() => pageView.unmount())
+    for (const dispose of effects.reverse()) dispose()
+  }
+})
+
+test('explicitly checks DSH version alignment, previews all changes, cancels cleanly, and applies only after confirmation', async () => {
+  const effects: Array<() => void> = []
+  const fetchUrls: string[] = []
+  const writeCalls: unknown[][] = []
+  const originalFetch = globalThis.fetch
+  let planChanges = [
+    {
+      packageName: '@miorin/dsh-atlas-workspace',
+      atlas: 'workspace',
+      action: 'upgrade',
+      from: '0.2.0',
+      to: '0.3.0',
+      enabled: true,
+      registry: 'https://registry.npmjs.org/',
+    },
+    {
+      packageName: '@miorin/dsh-atlas-session',
+      atlas: 'session',
+      action: 'downgrade',
+      from: '0.3.0',
+      to: '0.2.0',
+      enabled: false,
+      registry: 'https://registry.npmjs.org/',
+    },
+    {
+      packageName: '@miorin/dsh-atlas-atlas',
+      atlas: 'self',
+      action: 'upgrade',
+      from: '0.2.1',
+      to: '0.3.0',
+      enabled: true,
+      registry: 'https://registry.npmjs.org/',
+    },
+  ]
+
+  globalThis.fetch = (async (url: unknown) => {
+    const target = String(url)
+    fetchUrls.push(target)
+    if (target === '/api/dsh-atlas-aggregates') {
+      return {
+        async json() {
+          return { ok: true, value: [], dshVersion: '0.2.3-alpha.4' }
+        },
+      } as unknown as Response
+    }
+    if (target === '/api/dsh-atlas-alignment') {
+      return {
+        async json() {
+          return {
+            ok: true,
+            value: {
+              dshVersion: '0.2.3-alpha.4',
+              trainTag: 'dsh-0.2.3',
+              changes: planChanges,
+              skipped: [
+                { packageName: '@miorin/dsh-atlas-list', atlas: 'list', reason: 'aligned', currentVersion: '0.3.0', targetVersion: '0.3.0' },
+                { packageName: '@miorin/dsh-atlas-visual', atlas: 'visual', reason: 'local-source', currentVersion: '0.2.0' },
+                { packageName: '@miorin/dsh-atlas-mobile', atlas: 'mobile', reason: 'not-installed' },
+              ],
+            },
+          }
+        },
+      } as unknown as Response
+    }
+    throw new Error(`unexpected fetch: ${target}`)
+  }) as unknown as typeof fetch
+
+  const slots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  plugin.apply({
+    effect(install: () => () => void) { effects.push(install()) },
+    on: () => () => {},
+    remote: {
+      pluginManager: {
+        async listBundles() {
+          return {
+            ok: true,
+            value: [
+              { name: '@miorin/dsh-atlas-atlas', installed: true, availability: 'profile', enabled: true, version: '0.2.1', rows: [] },
+              { name: '@miorin/dsh-atlas-workspace', installed: true, availability: 'profile', enabled: true, version: '0.2.0', rows: [] },
+              { name: '@miorin/dsh-atlas-session', installed: true, availability: 'profile', enabled: false, version: '0.3.0', rows: [] },
+            ],
+          }
+        },
+        async updateBundle(name: string, version: string, options?: Record<string, unknown>) {
+          writeCalls.push(['update', name, version, options])
+          return { ok: true, value: { from: '0.2.0', to: version, step: 'install', result: { changed: true, application: 'applied', stage: 'install', target: name } } }
+        },
+        async removeBundle(name: string) {
+          writeCalls.push(['remove', name])
+          return { ok: true, value: { changed: true, application: 'applied', stage: 'remove', target: name } }
+        },
+        async installBundle(spec: string, options?: Record<string, unknown>) {
+          writeCalls.push(['install', spec, options])
+          return { ok: true, value: { changed: true, application: 'applied', stage: 'install', target: spec } }
+        },
+      },
+      $on: () => () => {},
+    },
+    locale: {
+      bind: () => (key: string, params?: Record<string, unknown>) =>
+        params ? `${key}:${Object.entries(params).map(([k, v]) => `${k}=${String(v)}`).join(',')}` : key,
+      resolveText: (value: unknown) => String(value),
+      register: () => () => {},
+      subscribe: () => () => {},
+      getSnapshot: () => 'en',
+    },
+    slots: {
+      inject: (_: string, register: () => () => void) => register(),
+      register(options: { name: string }, render: (props: Record<string, unknown>) => unknown) {
+        slots.set(options.name, render)
+        return () => { slots.delete(options.name) }
+      },
+    },
+  })
+
+  const Panel = slots.get('plugins.bundle.config')!
+  let view: ReturnType<typeof create> | undefined
+  try {
+    await act(async () => {
+      view = create(createElement(Panel as never, { view: 'page', useRemoteAccess: () => true }))
+    })
+    // Mount never fetches /api/dsh-atlas-alignment automatically and shows running DSH version.
+    assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
+    assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
+    const targetText = String(view!.root.findByProps({ 'data-atlas-align-target': '' }).children[0])
+    assert.match(targetText, /version=0\.2\.3-alpha\.4/)
+    assert.match(targetText, /train=dsh-0\.2\.3/)
+
+    // Clicking explicit Check Alignment button fetches the plan and opens the preview modal.
+    await act(async () => {
+      view!.root.findByProps({ 'data-atlas-align-check': '' }).props.onClick()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates', '/api/dsh-atlas-alignment'])
+    const modal = view!.root.findByProps({ 'data-primitive-modal': '' })
+    assert.match(String(modal.props['aria-label']), /0\.2\.3-alpha\.4/)
+    const changeItems = modal.findByProps({ 'data-atlas-align-changes': '' }).findAll(node => typeof node.props['data-align-change'] === 'string')
+    assert.deepEqual(changeItems.map(node => node.props['data-align-change']), [
+      '@miorin/dsh-atlas-workspace',
+      '@miorin/dsh-atlas-session',
+      '@miorin/dsh-atlas-atlas',
+    ])
+    const skippedItems = modal.findByProps({ 'data-atlas-align-skipped': '' }).findAll(node => typeof node.props['data-align-skipped'] === 'string')
+    assert.deepEqual(skippedItems.map(node => [node.props['data-align-skipped'], node.props['data-align-skip-reason']]), [
+      ['@miorin/dsh-atlas-list', 'aligned'],
+      ['@miorin/dsh-atlas-visual', 'local-source'],
+      ['@miorin/dsh-atlas-mobile', 'not-installed'],
+    ])
+
+    // Canceling closes modal with zero mutations.
+    await act(async () => {
+      modal.findByProps({ 'data-modal-autofocus': '' }).props.onClick()
+    })
+    assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
+    assert.deepEqual(writeCalls, [])
+
+    // Reopening via review button and confirming executes changes in order (topics first, manager last).
+    await act(async () => {
+      view!.root.findByProps({ 'data-atlas-align-review': '' }).props.onClick()
+    })
+    const confirmBtn = view!.root.findByProps({ 'data-atlas-align-confirm': '' })
+    assert.equal(confirmBtn.props.disabled, false)
+    await act(async () => {
+      confirmBtn.props.onClick()
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
+    assert.deepEqual(writeCalls.map(entry => [entry[0], entry[1]]), [
+      ['update', '@miorin/dsh-atlas-workspace'],
+      ['remove', '@miorin/dsh-atlas-session'],
+      ['install', '@miorin/dsh-atlas-session@0.2.0'],
+      ['update', '@miorin/dsh-atlas-atlas'],
+    ])
+    assert.equal(view!.root.findByProps({ 'data-atlas-align-status': 'completed' }) !== undefined, true)
+
+    // When already up-to-date (0 changes), check reports inline status without forcing a modal.
+    planChanges = []
+    await act(async () => {
+      view!.root.findByProps({ 'data-atlas-align-check': '' }).props.onClick()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
+    assert.ok(view!.root.findByProps({ 'data-atlas-align-status': 'upToDate' }))
+
+    // When write permission is denied, the preview modal still lists changes while disabling confirmation.
+    planChanges = [
+      {
+        packageName: '@miorin/dsh-atlas-workspace',
+        atlas: 'workspace',
+        action: 'upgrade',
+        from: '0.2.0',
+        to: '0.3.0',
+        enabled: true,
+        registry: 'https://registry.npmjs.org/',
+      },
+    ]
+    await act(async () => {
+      view!.update(createElement(Panel as never, {
+        view: 'page',
+        useRemoteAccess: (method: string) => method !== 'pluginManager/updateBundle',
+      }))
+    })
+    await act(async () => {
+      view!.root.findByProps({ 'data-atlas-align-check': '' }).props.onClick()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const readOnlyModal = view!.root.findByProps({ 'data-primitive-modal': '' })
+    assert.equal(readOnlyModal.findByProps({ 'data-atlas-align-confirm': '' }).props.disabled, true)
+    assert.ok(readOnlyModal.findAll(node => node.children?.includes('writeDenied')).length > 0)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (view !== undefined) act(() => view.unmount())
     for (const dispose of effects.reverse()) dispose()
   }
 })

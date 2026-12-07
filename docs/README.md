@@ -33,6 +33,16 @@
 成员已安装、已停用且可卸载时，成员开关旁显示红色垃圾桶。
 确认时重新检查成员状态，再调用 DSH 的 `removeBundle` 从当前 profile 移除成员，保留本地目录文件。
 
+总管理卡在列表顶部展示当前运行的 DSH 版本（由只读 `GET /api/dsh-atlas-aggregates` 从 `profileContext.installAnchor`
+一并读取，打开页面本身不发外网请求）并提供显式「检查版本对齐」按钮。
+仅当用户点击检查时，客户端调用浏览器鉴权的 `GET /api/dsh-atlas-alignment`，按 `pluginManager.registries()` 配置的
+注册表查询已从注册表安装的官方七个聚合包与本总管理卡自身的目标兼容版本（优先命中 `dsh-<版本线>` dist-tag，
+否则按 `engines.dsh` 区间取最高兼容版本；跳过未安装、本地 `link:`/`file:` 与非注册表来源包）。
+存在变更时弹出原生 `Modal` 列出目标 DSH 版本、全部升级/回退项及跳过项，
+仅在用户确认后按「先七个主题包、最后总管理卡自身」顺序执行：升级调用 DSH 原生 `updateBundle`；
+主题包降级调用 `removeBundle` + `installBundle`（保留原启停状态并在失败时尽量恢复原版本），
+总管理卡自身的降级显式标为需手动处理以免中途卸载控制面。
+
 本地源码切换、聚合包 overlay 组装以及逐个子插件的 npm/本地切换能力已拆出到独立开发者插件
 [开发模块化改良计划](../../dsh-atlas-dev/docs/README.md)（`@miorin/dsh-atlas-dev`），使本管理器保持零运行时依赖，
 同时让 `@miorin/dsh-atlas-dev` 能够直接切换 `@miorin/dsh-atlas-atlas` 自身的安装来源。
@@ -53,7 +63,8 @@ npm test
 npm run check
 ```
 
-测试直接导入从 `src/lib/atlas.ts` 和 `src/lib/discover-aggregates.ts` 编译的 `lib/*.js` 产物，Git 忽略这些产物。
+测试直接导入从 `src/lib/atlas.ts`、`src/lib/discover-aggregates.ts` 和 `src/lib/alignment.ts` 编译的 `lib/*.js` 产物，
+Git 忽略这些产物。
 从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-atlas-atlas`。
 开关适配的官方代码版本和许可见[第三方声明](../THIRD-PARTY-NOTICES.md)。
 

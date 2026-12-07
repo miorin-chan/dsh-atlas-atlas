@@ -11,7 +11,20 @@ import {
   uninstallAtlas,
   type Manager,
 } from '../lib/atlas.js'
-import { discoverInstalledAggregates } from '../lib/discover-aggregates.js'
+import {
+  ALIGNMENT_ROUTE,
+  buildAlignmentPlan,
+  compareSemver,
+  deriveDshTrainTag,
+  executeAlignmentChanges,
+  resolveRegistryList,
+  resolveTargetVersion,
+  satisfiesDshRange,
+  type AlignmentChangeItem,
+  type AlignmentManager,
+} from '../lib/alignment.js'
+import { discoverInstalledAggregates, readDshRuntimeVersion } from '../lib/discover-aggregates.js'
+import { apply as applyHost } from '../index.js'
 
 const workspace = ATLAS_BUNDLES.workspace
 const success = <T>(value: T) => ({ ok: true as const, value })
@@ -302,4 +315,371 @@ test('bundles companion @miorin/dsh-atlas-profile in cordis.patch.yml without ad
   assert.match(patch, /- id:\s*dsh-atlas-atlas\b/)
   assert.match(patch, /- id:\s*dsh-atlas-profile\b/)
   assert.match(patch, /name:\s*['"]@miorin\/dsh-atlas-profile['"]/)
+})
+
+test('evaluates SemVer prerelease ordering, DSH release train tags, and engines.dsh ranges', () => {
+  assert.ok(compareSemver('0.2.3-0', '0.2.3-alpha.4') < 0)
+  assert.ok(compareSemver('0.2.3-alpha.4', '0.2.3-rc.1') < 0)
+  assert.ok(compareSemver('0.2.3-rc.1', '0.2.3') < 0)
+  assert.equal(compareSemver('0.2.2-rc.5', '0.2.2-rc.5'), 0)
+
+  assert.equal(deriveDshTrainTag('0.2.2-rc.5'), 'dsh-0.2.2')
+  assert.equal(deriveDshTrainTag('0.2.3-alpha.4'), 'dsh-0.2.3')
+  assert.equal(deriveDshTrainTag('0.2.3'), 'dsh-0.2.3')
+  assert.equal(deriveDshTrainTag('1.2.4'), 'dsh-1.2')
+  assert.equal(deriveDshTrainTag('invalid'), undefined)
+
+  assert.equal(satisfiesDshRange('0.2.2-rc.5', '>=0.2.2-rc.5 <0.2.3-0'), true)
+  assert.equal(satisfiesDshRange('0.2.3-alpha.4', '>=0.2.2-rc.5 <0.2.3-0'), false)
+  assert.equal(satisfiesDshRange('0.2.3-alpha.4', '>=0.2.3-alpha.4 <0.2.4-0'), true)
+  assert.equal(satisfiesDshRange('0.2.4-alpha.1', '>=0.2.3-alpha.4 <0.2.4-0'), false)
+  assert.equal(satisfiesDshRange('0.2.3', '>=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-alpha.4 <0.2.4-0'), true)
+  assert.equal(satisfiesDshRange('0.2.3', ''), false)
+  assert.equal(satisfiesDshRange('0.2.3', '>=bad'), false)
+})
+
+test('resolves target version via authoritative DSH dist-tag first, then compatible engines.dsh fallback', () => {
+  const packument = {
+    'dist-tags': {
+      latest: '0.2.1',
+      'dsh-0.2.2': '0.2.1',
+      'dsh-0.2.3': '0.3.0-alpha.1',
+    },
+    versions: {
+      '0.2.1': { engines: { dsh: '>=0.2.2-rc.5 <0.2.3-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.2.2': { deprecated: 'broken', engines: { dsh: '>=0.2.2-rc.5 <0.2.3-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.3.0-alpha.1': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.3.0-alpha.2': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { client: {} } },
+    },
+  }
+  assert.equal(resolveTargetVersion(packument, '0.2.3-alpha.4'), '0.3.0-alpha.1')
+  assert.equal(resolveTargetVersion(packument, '0.2.2-rc.5'), '0.2.1')
+
+  const noTagPackument = {
+    'dist-tags': { latest: '0.2.1' },
+    versions: {
+      '0.2.1': { engines: { dsh: '>=0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.3.0-alpha.1': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.3.0': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.3.1-beta.1': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+    },
+  }
+  // Stable DSH prefers highest stable compatible version over prerelease.
+  assert.equal(resolveTargetVersion(noTagPackument, '0.2.3'), '0.3.0')
+  // Prerelease DSH picks highest compatible version overall.
+  assert.equal(resolveTargetVersion(noTagPackument, '0.2.3-alpha.4'), '0.3.1-beta.1')
+  assert.equal(resolveTargetVersion(noTagPackument, '0.2.1'), undefined)
+})
+
+test('builds alignment plan skipping uninstalled and local bundles, falling back across registries, and ordering self last', async () => {
+  const fetchedUrls: string[] = []
+  const packuments: Record<string, Record<string, unknown>> = {
+    '@miorin/dsh-atlas-workspace': {
+      'dist-tags': { 'dsh-0.2.3': '0.3.0' },
+      versions: { '0.3.0': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
+    },
+    '@miorin/dsh-atlas-session': {
+      'dist-tags': { 'dsh-0.2.3': '0.2.0' },
+      versions: { '0.2.0': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
+    },
+    '@miorin/dsh-atlas-list': {
+      'dist-tags': { 'dsh-0.2.3': '0.2.5' },
+      versions: { '0.2.5': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
+    },
+    '@miorin/dsh-atlas-atlas': {
+      'dist-tags': { 'dsh-0.2.3': '0.3.0' },
+      versions: { '0.3.0': { engines: { dsh: '>=0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
+    },
+  }
+
+  const fakeFetch = (async (url: string) => {
+    fetchedUrls.push(url)
+    if (url.startsWith('https://mirror.example/')) {
+      return { ok: false, status: 503, async json() { return {} } } as unknown as Response
+    }
+    const pkg = decodeURIComponent(url.slice('https://registry.npmjs.org/'.length))
+    if (pkg in packuments) {
+      return { ok: true, status: 200, async json() { return packuments[pkg] } } as unknown as Response
+    }
+    return { ok: false, status: 404, async json() { return {} } } as unknown as Response
+  }) as unknown as typeof fetch
+
+  const bundles = [
+    newBundle(PACKAGE, { version: '0.2.1', enabled: true, update: 'registry', source: `${PACKAGE}@0.2.1` }),
+    newBundle(ATLAS_BUNDLES.workspace, { version: '0.2.0', enabled: true, update: 'registry', source: `${ATLAS_BUNDLES.workspace}@0.2.0` }),
+    newBundle(ATLAS_BUNDLES.session, { version: '0.2.5', enabled: false, update: 'registry', source: `${ATLAS_BUNDLES.session}@0.2.5` }),
+    newBundle(ATLAS_BUNDLES.list, { version: '0.2.5', enabled: true, update: 'registry', source: `${ATLAS_BUNDLES.list}@0.2.5` }),
+    newBundle(ATLAS_BUNDLES.visual, { version: '0.2.0', enabled: true, source: 'link:/local/dsh-atlas-visual' }),
+    newBundle(ATLAS_BUNDLES.plugin, { version: '0.2.0', enabled: true, update: 'git', source: 'github:miorin-chan/dsh-atlas-plugin#0123456789abcdef0123456789abcdef01234567' }),
+  ]
+
+  const registries = resolveRegistryList({
+    registry: 'https://mirror.example',
+    fallbackRegistries: ['https://registry.npmjs.org/'],
+    resolved: null,
+  })
+  assert.deepEqual(registries, ['https://mirror.example/', 'https://registry.npmjs.org/'])
+
+  const plan = await buildAlignmentPlan({
+    dshVersion: '0.2.3-alpha.4',
+    bundles: bundles as never,
+    registries,
+    fetchImpl: fakeFetch,
+  })
+
+  assert.equal(plan.dshVersion, '0.2.3-alpha.4')
+  assert.equal(plan.trainTag, 'dsh-0.2.3')
+  // Topic bundles come first, manager self comes last.
+  assert.deepEqual(plan.changes, [
+    {
+      packageName: ATLAS_BUNDLES.workspace,
+      atlas: 'workspace',
+      action: 'upgrade',
+      from: '0.2.0',
+      to: '0.3.0',
+      enabled: true,
+      registry: 'https://registry.npmjs.org/',
+    },
+    {
+      packageName: ATLAS_BUNDLES.session,
+      atlas: 'session',
+      action: 'downgrade',
+      from: '0.2.5',
+      to: '0.2.0',
+      enabled: false,
+      registry: 'https://registry.npmjs.org/',
+    },
+    {
+      packageName: PACKAGE,
+      atlas: 'self',
+      action: 'upgrade',
+      from: '0.2.1',
+      to: '0.3.0',
+      enabled: true,
+      registry: 'https://registry.npmjs.org/',
+    },
+  ])
+
+  const skippedByPkg = new Map(plan.skipped.map(item => [item.packageName, item]))
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.list)?.reason, 'aligned')
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.continuity)?.reason, 'not-installed')
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.visual)?.reason, 'local-source')
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.plugin)?.reason, 'non-registry-source')
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.mobile)?.reason, 'not-installed')
+  // Must NOT fetch npm for uninstalled, local-source, or git-source bundles.
+  assert.equal(fetchedUrls.some(url => url.includes('dsh-atlas-continuity') || url.includes('dsh-atlas-visual') || url.includes('dsh-atlas-plugin')), false)
+
+  // Self downgrade is explicitly classified as manual rather than queued for removeBundle.
+  const selfDowngradePlan = await buildAlignmentPlan({
+    dshVersion: '0.2.3-alpha.4',
+    bundles: [newBundle(PACKAGE, { version: '0.4.0', enabled: true, update: 'registry', source: `${PACKAGE}@0.4.0` })] as never,
+    registries: ['https://registry.npmjs.org/'],
+    fetchImpl: fakeFetch,
+  })
+  assert.deepEqual(selfDowngradePlan.changes, [])
+  assert.equal(selfDowngradePlan.skipped.find(item => item.packageName === PACKAGE)?.reason, 'self-downgrade-manual')
+})
+
+test('executes alignment upgrades and downgrades sequentially and restores on downgrade failure', async () => {
+  const calls: unknown[][] = []
+  const steps: string[] = []
+  const manager: AlignmentManager = {
+    async updateBundle(name: string, version: string, options?: Record<string, unknown>) {
+      calls.push(['update', name, version, options])
+      return success({
+        from: '0.2.0',
+        to: version,
+        step: 'install' as const,
+        result: {
+          changed: true,
+          application: name === PACKAGE ? ('restart-required' as const) : ('applied' as const),
+          stage: 'install' as const,
+          target: name,
+        },
+      })
+    },
+    async removeBundle(name: string) {
+      calls.push(['remove', name])
+      return success({ changed: true, application: 'applied' as const, stage: 'remove' as const, target: name })
+    },
+    async installBundle(spec: string, options?: Record<string, unknown>) {
+      calls.push(['install', spec, options])
+      return success({ changed: true, application: 'applied' as const, stage: 'install' as const, target: spec })
+    },
+  }
+
+  const changes: AlignmentChangeItem[] = [
+    {
+      packageName: ATLAS_BUNDLES.workspace,
+      atlas: 'workspace',
+      action: 'upgrade',
+      from: '0.2.0',
+      to: '0.3.0',
+      enabled: true,
+      registry: 'https://registry.npmjs.org/',
+    },
+    {
+      packageName: ATLAS_BUNDLES.session,
+      atlas: 'session',
+      action: 'downgrade',
+      from: '0.3.0',
+      to: '0.2.0',
+      enabled: false,
+      registry: 'https://registry.npmjs.org/',
+    },
+    {
+      packageName: PACKAGE,
+      atlas: 'self',
+      action: 'upgrade',
+      from: '0.2.1',
+      to: '0.3.0',
+      enabled: true,
+      registry: 'https://registry.npmjs.org/',
+    },
+  ]
+
+  const result = await executeAlignmentChanges(manager, changes, step => {
+    steps.push(`${step.index + 1}/${step.total}:${step.item.packageName}`)
+  })
+  assert.deepEqual(result, { ok: true, completedCount: 3, restartRequired: true })
+  assert.deepEqual(steps, [
+    `1/3:${ATLAS_BUNDLES.workspace}`,
+    `2/3:${ATLAS_BUNDLES.session}`,
+    `3/3:${PACKAGE}`,
+  ])
+  assert.deepEqual(calls, [
+    ['update', ATLAS_BUNDLES.workspace, '0.3.0', { registry: 'https://registry.npmjs.org/' }],
+    ['remove', ATLAS_BUNDLES.session],
+    [
+      'install',
+      `${ATLAS_BUNDLES.session}@0.2.0`,
+      {
+        registry: 'https://registry.npmjs.org/',
+        saveExact: true,
+        enabled: false,
+        expected: { name: ATLAS_BUNDLES.session, version: '0.2.0' },
+      },
+    ],
+    ['update', PACKAGE, '0.3.0', { registry: 'https://registry.npmjs.org/' }],
+  ])
+
+  // Downgrade install failure triggers best-effort restore of previous version and stops before subsequent items.
+  const restoreCalls: unknown[][] = []
+  const failingManager: AlignmentManager = {
+    async updateBundle(name: string, version: string) {
+      restoreCalls.push(['update', name, version])
+      return success({
+        from: '0.2.0',
+        to: version,
+        step: 'install' as const,
+        result: { changed: true, application: 'applied' as const, stage: 'install' as const, target: name },
+      })
+    },
+    async removeBundle(name: string) {
+      restoreCalls.push(['remove', name])
+      return success({ changed: true, application: 'applied' as const, stage: 'remove' as const, target: name })
+    },
+    async installBundle(spec: string, options?: Record<string, unknown>) {
+      restoreCalls.push(['install', spec, options])
+      if (spec.endsWith('@0.2.0')) {
+        return success({
+          changed: false,
+          application: 'failed' as const,
+          stage: 'install' as const,
+          target: spec,
+          error: { code: 'incompatible-version' as const, diagnostic: 'rejected by runtime' },
+        })
+      }
+      return success({ changed: true, application: 'applied' as const, stage: 'install' as const, target: spec })
+    },
+  }
+  const failed = await executeAlignmentChanges(failingManager, changes.slice(1), () => {})
+  assert.equal(failed.ok, false)
+  assert.equal(failed.completedCount, 0)
+  assert.equal(failed.failedPackage, ATLAS_BUNDLES.session)
+  assert.equal(failed.detail, 'rejected by runtime')
+  assert.deepEqual(restoreCalls.map(entry => [entry[0], entry[1]]), [
+    ['remove', ATLAS_BUNDLES.session],
+    ['install', `${ATLAS_BUNDLES.session}@0.2.0`],
+    ['install', `${ATLAS_BUNDLES.session}@0.3.0`],
+  ])
+})
+
+test('host routes return dshVersion on aggregates read, gate non-browser peers, and serve alignment plan', async t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'atlas-host-align-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const installAnchor = join(root, 'package.json')
+  writeFileSync(installAnchor, JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.3-alpha.4' }))
+  assert.equal(await readDshRuntimeVersion(installAnchor), '0.2.3-alpha.4')
+  assert.equal(await readDshRuntimeVersion(join(root, 'missing.json')), undefined)
+
+  const routes = new Map<string, (req: Request) => Promise<Response>>()
+  const browserPeer = Symbol('browser')
+  let activePeer: unknown = browserPeer
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    async json() {
+      return {
+        'dist-tags': { 'dsh-0.2.3': '0.3.0' },
+        versions: {
+          '0.3.0': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+        },
+      }
+    },
+  })) as unknown as typeof fetch
+
+  applyHost({
+    inject(_deps: string[], callback: (scope: Record<string, unknown>) => void) {
+      callback({
+        profileContext: { dir: root, installAnchor },
+        pluginManager: {
+          async listBundles() {
+            return [
+              newBundle(ATLAS_BUNDLES.workspace, {
+                version: '0.2.0',
+                enabled: true,
+                update: 'registry',
+                source: `${ATLAS_BUNDLES.workspace}@0.2.0`,
+              }),
+            ]
+          },
+          async registries() {
+            return { registry: 'https://registry.npmjs.org/', fallbackRegistries: [], resolved: null }
+          },
+        },
+        connection: {
+          browserPeer,
+          admit: () => ({ peer: activePeer }),
+          fetch: {
+            register(entry: { path: string; fetch: (req: Request) => Promise<Response> }) {
+              routes.set(entry.path, entry.fetch)
+              return () => routes.delete(entry.path)
+            },
+          },
+        },
+        effect(fn: () => () => void) { fn() },
+      })
+    },
+  } as never)
+
+  const aggRes = await routes.get('/api/dsh-atlas-aggregates')!(new Request('http://127.0.0.1/api/dsh-atlas-aggregates'))
+  assert.equal(aggRes.status, 200)
+  const aggJson = await aggRes.json() as { ok: boolean; dshVersion?: string; value: unknown[] }
+  assert.equal(aggJson.ok, true)
+  assert.equal(aggJson.dshVersion, '0.2.3-alpha.4')
+
+  const alignRes = await routes.get(ALIGNMENT_ROUTE)!(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}`))
+  assert.equal(alignRes.status, 200)
+  const alignJson = await alignRes.json() as { ok: boolean; value: { dshVersion: string; changes: AlignmentChangeItem[] } }
+  assert.equal(alignJson.ok, true)
+  assert.equal(alignJson.value.dshVersion, '0.2.3-alpha.4')
+  assert.equal(alignJson.value.changes.length, 1)
+  assert.equal(alignJson.value.changes[0]?.packageName, ATLAS_BUNDLES.workspace)
+
+  activePeer = Symbol('other')
+  const deniedRes = await routes.get(ALIGNMENT_ROUTE)!(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}`))
+  assert.equal(deniedRes.status, 403)
 })

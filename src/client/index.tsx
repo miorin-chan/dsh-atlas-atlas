@@ -25,6 +25,15 @@ import {
   useAggregateSettingsMap,
 } from './aggregate-settings.js'
 import {
+  ALIGNMENT_ROUTE,
+  deriveDshTrainTag,
+  executeAlignmentChanges,
+  type AlignmentChangeItem,
+  type AlignmentPlan,
+  type AlignmentSkipItem,
+  type AlignmentTargetId,
+} from '../lib/alignment.js'
+import {
   AGGREGATES_ROUTE,
   ATLAS_BUNDLES,
   canUninstallAtlas,
@@ -56,11 +65,25 @@ type PanelProps = PluginConfigViewProps
   & Pick<PropsRuntime<typeof CONFIG_SLOT>, 'useRemoteAccess'>
   & Partial<PropsRenderFactories>
 type Inventory = readonly BundleInfo[] | 'failed' | undefined
+type AlignmentStage =
+  | { readonly kind: 'checking' }
+  | { readonly kind: 'applying'; readonly current: number; readonly total: number; readonly atlas: AlignmentTargetId }
+
+type AlignmentNotice =
+  | { readonly kind: 'upToDate'; readonly version: string }
+  | { readonly kind: 'completed'; readonly count: number; readonly version: string; readonly restart: boolean }
+  | { readonly kind: 'checkFailed'; readonly detail?: string }
+  | { readonly kind: 'applyFailed'; readonly completed: number; readonly name: string; readonly detail?: string }
+
 interface Snapshot {
   readonly inventory: Inventory
   readonly discovered: readonly DiscoveredAggregate[]
+  readonly dshVersion?: string
   readonly activity?: { atlas: Atlas; stage: Progress }
   readonly notices: Partial<Record<Atlas, { enabled: boolean; notice: Notice }>>
+  readonly alignStage?: AlignmentStage
+  readonly alignPlan?: AlignmentPlan
+  readonly alignNotice?: AlignmentNotice
 }
 
 type TransportFetch = (input: string, init?: RequestInit) => Promise<Response>
@@ -72,24 +95,62 @@ function resolveFetch(): TransportFetch | undefined {
   return undefined
 }
 
-async function fetchDiscoveredAggregates(signal?: AbortSignal): Promise<readonly DiscoveredAggregate[]> {
+async function fetchDiscoveredAggregates(signal?: AbortSignal): Promise<{
+  readonly aggregates: readonly DiscoveredAggregate[]
+  readonly dshVersion?: string
+}> {
   const fetchImpl = resolveFetch()
-  if (fetchImpl === undefined) return []
+  if (fetchImpl === undefined) return { aggregates: [] }
   try {
     const response = await fetchImpl(AGGREGATES_ROUTE, {
       method: 'GET',
       ...(signal !== undefined ? { signal } : {}),
     })
-    const payload = await response.json() as { ok?: boolean; value?: unknown }
-    if (!payload?.ok || !Array.isArray(payload.value)) return []
-    return payload.value.filter(
+    const payload = await response.json() as { ok?: boolean; value?: unknown; dshVersion?: unknown }
+    if (!payload?.ok || !Array.isArray(payload.value)) return { aggregates: [] }
+    const aggregates = payload.value.filter(
       (item): item is DiscoveredAggregate => item !== null
         && typeof item === 'object'
         && typeof (item as DiscoveredAggregate).packageName === 'string'
         && typeof (item as DiscoveredAggregate).memberCount === 'number',
     )
+    const dshVersion = typeof payload.dshVersion === 'string' && payload.dshVersion.trim() !== ''
+      ? payload.dshVersion.trim()
+      : undefined
+    return { aggregates, ...(dshVersion !== undefined ? { dshVersion } : {}) }
   } catch {
-    return []
+    return { aggregates: [] }
+  }
+}
+
+async function fetchAlignmentPlan(signal?: AbortSignal): Promise<
+  { readonly ok: true; readonly plan: AlignmentPlan }
+  | { readonly ok: false; readonly detail?: string }
+> {
+  const fetchImpl = resolveFetch()
+  if (fetchImpl === undefined) return { ok: false, detail: 'fetch unavailable' }
+  try {
+    const response = await fetchImpl(ALIGNMENT_ROUTE, {
+      method: 'GET',
+      ...(signal !== undefined ? { signal } : {}),
+    })
+    const payload = await response.json() as { ok?: boolean; value?: unknown; error?: unknown; detail?: unknown }
+    if (!payload?.ok || payload.value === null || typeof payload.value !== 'object') {
+      const detail = typeof payload?.detail === 'string'
+        ? payload.detail
+        : typeof payload?.error === 'string'
+          ? payload.error
+          : undefined
+      return { ok: false, ...(detail !== undefined ? { detail } : {}) }
+    }
+    const plan = payload.value as AlignmentPlan
+    if (typeof plan.dshVersion !== 'string' || typeof plan.trainTag !== 'string'
+      || !Array.isArray(plan.changes) || !Array.isArray(plan.skipped)) {
+      return { ok: false, detail: 'invalid alignment plan' }
+    }
+    return { ok: true, plan }
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -125,13 +186,15 @@ export function apply(ctx: ClientContext): void {
     const id = ++refreshId
     let inventory: Inventory = 'failed'
     let discovered: readonly DiscoveredAggregate[] = []
+    let dshVersion: string | undefined = snapshot.dshVersion
     try {
-      const [bundleResult, discoveredList] = await Promise.all([
+      const [bundleResult, discovery] = await Promise.all([
         manager.listBundles(),
         fetchDiscoveredAggregates(),
       ])
       if (bundleResult.ok) inventory = bundleResult.value
-      discovered = discoveredList
+      discovered = discovery.aggregates
+      if (discovery.dshVersion !== undefined) dshVersion = discovery.dshVersion
     } catch {
       // A failed or disconnected read is retried on request or reconnection.
     }
@@ -150,11 +213,11 @@ export function apply(ctx: ClientContext): void {
         }
       }
     }
-    update({ inventory, discovered, notices })
+    update({ inventory, discovered, dshVersion, notices })
   }
 
   async function toggle(atlas: Atlas, enabled: boolean): Promise<void> {
-    if (snapshot.activity !== undefined || disposed) return
+    if (snapshot.activity !== undefined || snapshot.alignStage !== undefined || disposed) return
     const progress = (stage: Progress) => update({ activity: { atlas, stage } })
     progress(enabled ? 'enabling' : 'disabling')
     update({ notices: { ...snapshot.notices, [atlas]: undefined } })
@@ -165,12 +228,77 @@ export function apply(ctx: ClientContext): void {
   }
 
   async function uninstall(atlas: Atlas): Promise<void> {
-    if (snapshot.activity !== undefined || disposed) return
+    if (snapshot.activity !== undefined || snapshot.alignStage !== undefined || disposed) return
     update({ activity: { atlas, stage: 'uninstalling' }, notices: { ...snapshot.notices, [atlas]: undefined } })
     const notice = await uninstallAtlas(manager, atlas)
     update({ notices: { ...snapshot.notices, [atlas]: notice && { enabled: false, notice } } })
     await refresh()
     update({ activity: undefined })
+  }
+
+  async function checkAlignment(): Promise<AlignmentPlan | undefined> {
+    if (snapshot.activity !== undefined || snapshot.alignStage !== undefined || disposed) return undefined
+    update({ alignStage: { kind: 'checking' }, alignNotice: undefined })
+    const answer = await fetchAlignmentPlan()
+    if (disposed) return undefined
+    if (!answer.ok) {
+      update({
+        alignStage: undefined,
+        alignNotice: { kind: 'checkFailed', ...(answer.detail !== undefined ? { detail: answer.detail } : {}) },
+      })
+      return undefined
+    }
+    const { plan } = answer
+    update({
+      dshVersion: plan.dshVersion,
+      alignStage: undefined,
+      alignPlan: plan,
+      alignNotice: plan.changes.length === 0 ? { kind: 'upToDate', version: plan.dshVersion } : undefined,
+    })
+    return plan
+  }
+
+  async function applyAlignment(plan: AlignmentPlan): Promise<void> {
+    if (snapshot.activity !== undefined || snapshot.alignStage !== undefined || disposed || plan.changes.length === 0) return
+    const first = plan.changes[0]!
+    update({
+      alignStage: { kind: 'applying', current: 1, total: plan.changes.length, atlas: first.atlas },
+      alignNotice: undefined,
+    })
+    const outcome = await executeAlignmentChanges(manager, plan.changes, step => {
+      update({
+        alignStage: {
+          kind: 'applying',
+          current: step.index + 1,
+          total: step.total,
+          atlas: step.item.atlas,
+        },
+      })
+    })
+    if (disposed) return
+    if (outcome.ok) {
+      update({
+        alignPlan: undefined,
+        alignNotice: {
+          kind: 'completed',
+          count: outcome.completedCount,
+          version: plan.dshVersion,
+          restart: outcome.restartRequired,
+        },
+      })
+    } else {
+      update({
+        alignPlan: undefined,
+        alignNotice: {
+          kind: 'applyFailed',
+          completed: outcome.completedCount,
+          name: outcome.failedPackage ?? '',
+          ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}),
+        },
+      })
+    }
+    await refresh()
+    update({ alignStage: undefined })
   }
 
   const t = ctx.locale.bind(NS)
@@ -255,11 +383,22 @@ export function apply(ctx: ClientContext): void {
     const canToggleMembers = useRemoteAccess('pluginManager/setPluginEnabled')
     const canInstall = useRemoteAccess('pluginManager/installBundle')
     const canRemove = useRemoteAccess('pluginManager/removeBundle')
+    const canUpdate = useRemoteAccess('pluginManager/updateBundle')
     const [uninstallTarget, setUninstallTarget] = useState<Atlas>()
+    const [alignModalOpen, setAlignModalOpen] = useState(false)
     const memberStatus = useRef<Partial<Record<Atlas, HTMLDivElement | null>>>({})
     const [expandedBundles, setExpandedBundles] = useState<Readonly<Record<string, true>>>({})
     const [expandCommand, setExpandCommand] = useState<{ readonly action: 'expand' | 'collapse'; readonly seq: number }>()
-    const { inventory, discovered, activity, notices } = useSyncExternalStore(subscribe, () => snapshot)
+    const {
+      inventory,
+      discovered,
+      dshVersion,
+      activity,
+      notices,
+      alignStage,
+      alignPlan,
+      alignNotice,
+    } = useSyncExternalStore(subscribe, () => snapshot)
     useSyncExternalStore(subscribeLocale, localeSnapshot)
     const listId = useId()
 
@@ -298,7 +437,46 @@ export function apply(ctx: ClientContext): void {
       </div>
     )
 
-    const busy = activity !== undefined
+    const busy = activity !== undefined || alignStage !== undefined
+    const targetLabelOf = (target: AlignmentTargetId): string => (target === 'self' ? t('selfBundle') : t(target))
+    const currentTrain = dshVersion !== undefined ? deriveDshTrainTag(dshVersion) : undefined
+    const needsUpgrade = alignPlan?.changes.some(item => item.action === 'upgrade') ?? false
+    const needsDowngrade = alignPlan?.changes.some(item => item.action === 'downgrade') ?? false
+    const canExecutePlan = alignPlan !== undefined
+      && alignPlan.changes.length > 0
+      && (!needsUpgrade || canUpdate)
+      && (!needsDowngrade || (canRemove && canInstall))
+    const hasAlignmentWarnings = alignPlan?.skipped.some(item =>
+      item.reason === 'lookup-failed' || item.reason === 'no-compatible-version' || item.reason === 'self-downgrade-manual',
+    ) ?? false
+
+    const describeSkippedReason = (item: AlignmentSkipItem): string => {
+      switch (item.reason) {
+        case 'aligned': return t('alignSkipAligned', { version: item.currentVersion ?? item.targetVersion ?? '' })
+        case 'not-installed': return t('alignSkipNotInstalled')
+        case 'local-source': return t('alignSkipLocal')
+        case 'non-registry-source': return t('alignSkipNonRegistry')
+        case 'no-compatible-version': return t('alignSkipNoMatch')
+        case 'lookup-failed': return item.detail ? `${t('alignSkipLookupFailed')} (${item.detail})` : t('alignSkipLookupFailed')
+        case 'self-downgrade-manual': return t('alignSkipSelfDowngrade', {
+          from: item.currentVersion ?? '',
+          to: item.targetVersion ?? '',
+        })
+      }
+    }
+
+    const renderChangeMeta = (item: AlignmentChangeItem): string => {
+      const actionLabel = item.action === 'upgrade' ? t('alignActionUpgrade') : t('alignActionDowngrade')
+      const stateLabel = item.enabled ? t('alignKeepEnabled') : t('alignKeepDisabled')
+      return `${item.from} → ${item.to} · ${actionLabel} · ${stateLabel}`
+    }
+
+    const handleCheckAlignment = () => {
+      if (busy) return
+      void checkAlignment().then(plan => {
+        if (plan !== undefined && plan.changes.length > 0) setAlignModalOpen(true)
+      })
+    }
     const discoveredRows = otherAggregates
       .map(item => ({
         discovered: item,
@@ -418,6 +596,83 @@ export function apply(ctx: ClientContext): void {
             <div className="dsh-atlas-manager-heading-actions">{renderFactorySlot(DEV_SHORTCUT_FACTORY, {})}</div>
           )}
         </div>
+        <div className="dsh-atlas-align-bar" data-atlas-alignment-bar="">
+          <div className="dsh-atlas-align-copy">
+            <p className="dsh-atlas-align-target" data-atlas-align-target="">
+              {dshVersion !== undefined && currentTrain !== undefined
+                ? t('alignTargetDsh', { version: dshVersion, train: currentTrain })
+                : t('alignTargetUnknown')}
+            </p>
+            {alignStage?.kind === 'checking' && (
+              <p className="dsh-atlas-manager-status" role="status" data-atlas-align-status="checking">{t('alignChecking')}</p>
+            )}
+            {alignStage?.kind === 'applying' && (
+              <p className="dsh-atlas-manager-status" role="status" data-atlas-align-status="applying">
+                {t('alignApplying', {
+                  current: String(alignStage.current),
+                  total: String(alignStage.total),
+                  name: targetLabelOf(alignStage.atlas),
+                })}
+              </p>
+            )}
+            {alignStage === undefined && alignNotice !== undefined && (
+              <>
+                <p
+                  className="dsh-atlas-manager-status"
+                  role="status"
+                  data-atlas-align-status={alignNotice.kind}
+                  data-error={alignNotice.kind === 'checkFailed' || alignNotice.kind === 'applyFailed' ? '' : undefined}
+                >
+                  {alignNotice.kind === 'upToDate'
+                    ? t('alignUpToDate', { version: alignNotice.version })
+                    : alignNotice.kind === 'completed'
+                      ? t(alignNotice.restart ? 'alignCompletedRestart' : 'alignCompleted', {
+                        count: String(alignNotice.count),
+                        version: alignNotice.version,
+                      })
+                      : alignNotice.kind === 'checkFailed'
+                        ? t('alignCheckFailed')
+                        : t('alignPartialFailed', {
+                          completed: String(alignNotice.completed),
+                          name: alignNotice.name,
+                        })}
+                </p>
+                {'detail' in alignNotice && alignNotice.detail && (
+                  <details className="dsh-atlas-manager-status dsh-atlas-manager-detail">
+                    <summary>{t('details')}</summary>
+                    <code>{alignNotice.detail}</code>
+                  </details>
+                )}
+              </>
+            )}
+          </div>
+          <div className="dsh-atlas-align-actions">
+            {alignStage !== undefined && <StateDot state="ongoing" size={14} className="dsh-atlas-manager-spinner" />}
+            {alignStage === undefined && alignPlan !== undefined && (alignPlan.changes.length > 0 || hasAlignmentWarnings) && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-atlas-align-review=""
+                disabled={busy}
+                onClick={() => setAlignModalOpen(true)}
+              >
+                {alignPlan.changes.length > 0
+                  ? t('alignReviewChanges', { count: String(alignPlan.changes.length) })
+                  : t('alignReviewDetails')}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              data-atlas-align-check=""
+              disabled={busy}
+              onClick={handleCheckAlignment}
+            >
+              {t('alignCheck')}
+            </Button>
+          </div>
+        </div>
+
         <ul className="dsh-atlas-manager-list" data-atlas-panel="bundles" aria-labelledby={listId}>
           {ATLASES.map(atlas => {
             const packageName = ATLAS_BUNDLES[atlas]
@@ -586,6 +841,89 @@ export function apply(ctx: ClientContext): void {
             </ul>
           </>
         )}
+
+        <Modal
+          open={alignModalOpen && alignPlan !== undefined}
+          onClose={() => setAlignModalOpen(false)}
+          title={alignPlan ? t('alignModalTitle', { version: alignPlan.dshVersion }) : ''}
+          description={alignPlan ? t('alignModalDesc', { version: alignPlan.dshVersion, train: alignPlan.trainTag }) : undefined}
+          closeLabel={t('closeDialog')}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-modal-autofocus=""
+                onClick={() => setAlignModalOpen(false)}
+              >
+                {t('alignCancel')}
+              </Button>
+              {alignPlan !== undefined && alignPlan.changes.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-atlas-align-confirm=""
+                  disabled={busy || !canExecutePlan}
+                  onClick={() => {
+                    if (alignPlan === undefined || busy || !canExecutePlan) return
+                    const targetPlan = alignPlan
+                    setAlignModalOpen(false)
+                    void applyAlignment(targetPlan)
+                  }}
+                >
+                  {t('alignConfirm', { count: String(alignPlan.changes.length) })}
+                </Button>
+              )}
+            </>
+          }
+        >
+          {alignPlan !== undefined && (
+            <div className="dsh-atlas-align-modal-body" data-atlas-align-modal="">
+              {alignPlan.changes.length > 0 && (
+                <div className="dsh-atlas-align-group">
+                  <h5 className="dsh-atlas-align-group-title">
+                    {t('alignChangesHeading', { count: String(alignPlan.changes.length) })}
+                  </h5>
+                  <ul className="dsh-atlas-align-list" data-atlas-align-changes="">
+                    {alignPlan.changes.map(item => (
+                      <li key={item.packageName} className="dsh-atlas-align-item" data-align-change={item.packageName}>
+                        <div className="dsh-atlas-align-item-head">
+                          <span>{targetLabelOf(item.atlas)}</span>
+                          <code className="dsh-atlas-align-pkg">{item.packageName}</code>
+                        </div>
+                        <span className="dsh-atlas-align-meta">{renderChangeMeta(item)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {alignPlan.skipped.length > 0 && (
+                <div className="dsh-atlas-align-group">
+                  <h5 className="dsh-atlas-align-group-title">{t('alignSkippedHeading')}</h5>
+                  <ul className="dsh-atlas-align-list" data-atlas-align-skipped="">
+                    {alignPlan.skipped.map(item => (
+                      <li
+                        key={item.packageName}
+                        className="dsh-atlas-align-item"
+                        data-align-skipped={item.packageName}
+                        data-align-skip-reason={item.reason}
+                      >
+                        <div className="dsh-atlas-align-item-head">
+                          <span>{targetLabelOf(item.atlas)}</span>
+                          <code className="dsh-atlas-align-pkg">{item.packageName}</code>
+                        </div>
+                        <span className="dsh-atlas-align-meta">{describeSkippedReason(item)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {alignPlan.changes.length > 0 && !canExecutePlan && (
+                <p className="dsh-atlas-manager-status">{t('writeDenied')}</p>
+              )}
+            </div>
+          )}
+        </Modal>
 
         <Modal
           open={uninstallTarget !== undefined}
