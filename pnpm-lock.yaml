@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@miorin/dsh-atlas-profile':
-        specifier: link:../dsh-atlas-profile
-        version: link:../dsh-atlas-profile
+        specifier: 0.1.0
+        version: 0.1.0
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: 4.1.0
@@ -527,6 +527,10 @@ packages:
   '@eslint-community/regexpp@4.12.3':
     resolution: {integrity: sha512-R76UKbvsqI68DJJVTVyqFKqU98CN4+B+acxNfEA2IFarSzP0SjtKf/3+fFiXzTyv5Fj3PxLkGHe2wnVWWMxobQ==}
     engines: {node: ^12.0.0 || ^14.0.0 || >=16.0.0}
+
+  '@miorin/dsh-atlas-profile@0.1.0':
+    resolution: {integrity: sha512-HO04rS4rnRAerUDW8BK2KeQquoGKh+RZwfblHguFPRJqlpM2Pzub+OBp+41Ge/BHTq8vYzjpKlyFGGJlsarqNg==}
+    engines: {dsh: '>=0.2.2-rc.5'}
 
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
@@ -1193,6 +1197,8 @@ snapshots:
     optional: true
 
   '@eslint-community/regexpp@4.12.3': {}
+
+  '@miorin/dsh-atlas-profile@0.1.0': {}
 
   '@sec-ant/readable-stream@0.4.1': {}
 
