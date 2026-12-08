@@ -17,6 +17,7 @@ import {
   compareSemver,
   deriveDshTrainTag,
   executeAlignmentChanges,
+  resolveAtlasInstallTarget,
   resolveRegistryList,
   resolveTargetVersion,
   satisfiesDshRange,
@@ -699,4 +700,96 @@ test('host routes return dshVersion on aggregates read and serve alignment plan 
   assert.equal(alignJson.value.dshVersion, '0.2.3-alpha.4')
   assert.equal(alignJson.value.changes.length, 1)
   assert.equal(alignJson.value.changes[0]?.packageName, ATLAS_BUNDLES.workspace)
+
+  const installTargetRes = await alignRoute.fetch(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}?atlas=workspace`))
+  assert.equal(installTargetRes.status, 200)
+  const installTargetJson = await installTargetRes.json() as { ok: boolean; value: { spec: string; registry: string } }
+  assert.equal(installTargetJson.ok, true)
+  assert.deepEqual(installTargetJson.value, {
+    spec: `${ATLAS_BUNDLES.workspace}@0.3.0`,
+    registry: 'https://registry.npmjs.org/',
+  })
+
+  const invalidAtlasRes = await alignRoute.fetch(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}?atlas=invalid`))
+  assert.equal(invalidAtlasRes.status, 400)
+  const invalidAtlasJson = await invalidAtlasRes.json() as { ok: boolean; error: string }
+  assert.equal(invalidAtlasJson.ok, false)
+  assert.equal(invalidAtlasJson.error, 'invalid-atlas')
+})
+
+test('resolveAtlasInstallTarget and setAtlasEnabled install the DSH-compatible release-train version', async () => {
+  const customRegistry = 'https://mirror.example.test/'
+  const resolved = await resolveAtlasInstallTarget({
+    atlas: 'session',
+    dshVersion: '0.2.3-alpha.4',
+    registries: [customRegistry],
+    fetchImpl: (async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          'dist-tags': { latest: '0.2.1', 'dsh-0.2.3': '0.2.2' },
+          versions: {
+            '0.2.1': { engines: { dsh: '>=0.2.2-rc.5 <0.2.3-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+            '0.2.2': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+          },
+        }
+      },
+    })) as unknown as typeof fetch,
+  })
+  assert.deepEqual(resolved, {
+    spec: `${ATLAS_BUNDLES.session}@0.2.2`,
+    registry: customRegistry,
+  })
+
+  const fallbackMissingVersion = await resolveAtlasInstallTarget({
+    atlas: 'session',
+    registries: [customRegistry],
+  })
+  assert.deepEqual(fallbackMissingVersion, {
+    spec: ATLAS_BUNDLES.session,
+    registry: customRegistry,
+  })
+
+  const fallbackOnError = await resolveAtlasInstallTarget({
+    atlas: 'session',
+    dshVersion: '0.2.3-alpha.4',
+    registries: [customRegistry],
+    fetchImpl: (async () => { throw new Error('offline') }) as unknown as typeof fetch,
+  })
+  assert.deepEqual(fallbackOnError, {
+    spec: ATLAS_BUNDLES.session,
+    registry: customRegistry,
+  })
+
+  const installCalls: Array<{ spec: string; options?: Record<string, unknown> }> = []
+  let installed = false
+  let enabled = false
+  const manager: Manager = {
+    async listBundles() {
+      return success(installed ? [newBundle(ATLAS_BUNDLES.session, { enabled, version: '0.2.2' })] : [])
+    },
+    async installBundle(spec: string, options?: Record<string, unknown>) {
+      installCalls.push({ spec, options })
+      installed = true
+      return success({ changed: true, application: 'applied' as const, stage: 'install' as const, target: spec })
+    },
+    async setBundleEnabled(name: string, next: boolean) {
+      enabled = next
+      return success({ changed: true, application: 'applied' as const, stage: 'selection' as const, target: name })
+    },
+    async removeBundle() {
+      throw new Error('unexpected removeBundle')
+    },
+  }
+
+  const notice = await setAtlasEnabled(manager, 'session', true, () => {}, async () => resolved)
+  assert.equal(notice, undefined)
+  assert.equal(enabled, true)
+  assert.deepEqual(installCalls, [
+    {
+      spec: `${ATLAS_BUNDLES.session}@0.2.2`,
+      options: { registry: customRegistry, saveExact: true, enabled: false },
+    },
+  ])
 })

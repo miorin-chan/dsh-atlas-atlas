@@ -23,6 +23,11 @@ export type Atlas = keyof typeof ATLAS_BUNDLES
 
 export type Manager = Pick<ClientRemote['pluginManager'], 'listBundles' | 'installBundle' | 'setBundleEnabled' | 'removeBundle'>
 
+export interface InstallSpec {
+  readonly spec: string
+  readonly registry: string
+}
+
 export type Progress = 'installing' | 'enabling' | 'disabling' | 'uninstalling'
 export type Failure = 'installFailed' | 'enableFailed' | 'disableFailed' | 'inventoryFailed' | 'rollbackFailed' | 'uninstallFailed'
 export type Notice =
@@ -96,6 +101,7 @@ export async function setAtlasEnabled(
   atlas: Atlas,
   enabled: boolean,
   progress: (stage: Progress) => void,
+  resolveInstallSpec?: (atlas: Atlas) => Promise<InstallSpec>,
 ): Promise<Notice | undefined> {
   const name = ATLAS_BUNDLES[atlas]
   let failure: Failure = 'inventoryFailed'
@@ -109,8 +115,11 @@ export async function setAtlasEnabled(
       if (bundle?.installed) return { kind: 'bundleMissing' }
       progress('installing')
       failure = 'installFailed'
-      const result = resultValue(await manager.installBundle(name, {
-        registry: NPM_REGISTRY,
+      const target = resolveInstallSpec !== undefined
+        ? await resolveInstallSpec(atlas)
+        : { spec: name, registry: NPM_REGISTRY }
+      const result = resultValue(await manager.installBundle(target.spec, {
+        registry: target.registry,
         saveExact: true,
         enabled: false,
       }))

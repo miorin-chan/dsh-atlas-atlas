@@ -1,5 +1,5 @@
 import type { BundleInfo, ChangeResult, ClientRemote, PluginUpdateResult, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
-import { ATLAS_BUNDLES, NPM_REGISTRY, PACKAGE, type Atlas } from './atlas.js'
+import { ATLAS_BUNDLES, NPM_REGISTRY, PACKAGE, type Atlas, type InstallSpec } from './atlas.js'
 
 export const ALIGNMENT_ROUTE = '/api/dsh-atlas-alignment'
 const DEFAULT_LOOKUP_TIMEOUT_MS = 10_000
@@ -317,6 +317,32 @@ async function lookupTargetVersion(
   }
 
   return answeredCleanly ? { status: 'no-match' } : { status: 'failed', detail: lastError }
+}
+
+export async function resolveAtlasInstallTarget(options: {
+  readonly atlas: Atlas
+  readonly dshVersion?: string
+  readonly registries?: readonly string[]
+  readonly fetchImpl?: typeof fetch
+  readonly timeoutMs?: number
+}): Promise<InstallSpec> {
+  const packageName = ATLAS_BUNDLES[options.atlas]
+  const registries = options.registries && options.registries.length > 0 ? options.registries : [NPM_REGISTRY]
+  const defaultRegistry = registries[0]!
+  if (options.dshVersion === undefined || parseSemver(options.dshVersion) === undefined) {
+    return { spec: packageName, registry: defaultRegistry }
+  }
+  const looked = await lookupTargetVersion(
+    packageName,
+    options.dshVersion,
+    registries,
+    options.fetchImpl ?? globalThis.fetch,
+    options.timeoutMs ?? DEFAULT_LOOKUP_TIMEOUT_MS,
+  )
+  if (looked.status === 'found') {
+    return { spec: `${packageName}@${looked.version}`, registry: looked.registry }
+  }
+  return { spec: packageName, registry: defaultRegistry }
 }
 
 export async function buildAlignmentPlan(options: {

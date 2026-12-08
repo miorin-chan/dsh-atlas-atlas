@@ -1,8 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
-import { ALIGNMENT_ROUTE, buildAlignmentPlan, resolveRegistryList } from '../lib/alignment.js'
-import { AGGREGATES_ROUTE } from '../lib/atlas.js'
+import { ALIGNMENT_ROUTE, buildAlignmentPlan, resolveAtlasInstallTarget, resolveRegistryList } from '../lib/alignment.js'
+import { AGGREGATES_ROUTE, ATLAS_BUNDLES, type Atlas } from '../lib/atlas.js'
 import { discoverInstalledAggregates, readDshRuntimeVersion } from '../lib/discover-aggregates.js'
 
 // @deepseek-ai/dsh-app-boot@0.2.2-rc.5 exposes ctx.profileContext.dir and installAnchor on Host profiles.
@@ -54,8 +54,26 @@ export function apply(ctx: Context): void {
       path: ALIGNMENT_ROUTE,
       methods: ['GET'],
       requestBody: 'buffered',
-      async fetch() {
+      async fetch(request) {
         try {
+          const atlasParam = request?.url
+            ? new URL(request.url, 'http://127.0.0.1').searchParams.get('atlas')
+            : null
+          if (atlasParam !== null) {
+            if (!Object.prototype.hasOwnProperty.call(ATLAS_BUNDLES, atlasParam)) {
+              return reply({ ok: false, error: 'invalid-atlas' }, 400)
+            }
+            const [dshVersion, registries] = await Promise.all([
+              readDshRuntimeVersion(installAnchor),
+              scope.pluginManager.registries(),
+            ])
+            const target = await resolveAtlasInstallTarget({
+              atlas: atlasParam as Atlas,
+              ...(dshVersion !== undefined ? { dshVersion } : {}),
+              registries: resolveRegistryList(registries),
+            })
+            return reply({ ok: true, value: target })
+          }
           const dshVersion = await readDshRuntimeVersion(installAnchor)
           if (dshVersion === undefined) {
             return reply({ ok: false, error: 'dsh-version-unavailable' }, 500)

@@ -37,11 +37,13 @@ import {
   AGGREGATES_ROUTE,
   ATLAS_BUNDLES,
   canUninstallAtlas,
+  NPM_REGISTRY,
   PACKAGE,
   setAtlasEnabled,
   uninstallAtlas,
   type Atlas,
   type DiscoveredAggregate,
+  type InstallSpec,
   type Notice,
   type Progress,
 } from '../lib/atlas.js'
@@ -174,6 +176,26 @@ async function fetchAlignmentPlan(signal?: AbortSignal): Promise<
   }
 }
 
+async function fetchAtlasInstallSpec(atlas: Atlas): Promise<InstallSpec> {
+  const fallback: InstallSpec = { spec: ATLAS_BUNDLES[atlas], registry: NPM_REGISTRY }
+  const fetchImpl = resolveFetch()
+  if (fetchImpl === undefined) return fallback
+  try {
+    const response = await fetchImpl(`${ALIGNMENT_ROUTE}?atlas=${encodeURIComponent(atlas)}`, {
+      method: 'GET',
+    })
+    const payload = await parseResponseJson(response) as { ok?: boolean; value?: unknown } | undefined
+    if (!payload?.ok || payload.value === null || typeof payload.value !== 'object') return fallback
+    const { spec, registry } = payload.value as { spec?: unknown; registry?: unknown }
+    if (typeof spec !== 'string' || spec === '' || typeof registry !== 'string' || registry === '') {
+      return fallback
+    }
+    return { spec, registry }
+  } catch {
+    return fallback
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotFactoryMap {
     'dsh-atlas-dev.manager-shortcut': { scope: 'root' }
@@ -241,7 +263,7 @@ export function apply(ctx: ClientContext): void {
     const progress = (stage: Progress) => update({ activity: { atlas, stage } })
     progress(enabled ? 'enabling' : 'disabling')
     update({ notices: { ...snapshot.notices, [atlas]: undefined } })
-    const notice = await setAtlasEnabled(manager, atlas, enabled, progress)
+    const notice = await setAtlasEnabled(manager, atlas, enabled, progress, fetchAtlasInstallSpec)
     update({ notices: { ...snapshot.notices, [atlas]: notice && { enabled, notice } } })
     await refresh()
     update({ activity: undefined })

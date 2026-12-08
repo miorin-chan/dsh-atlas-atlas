@@ -1,5 +1,11 @@
 # 版本日志
 
+## 0.2.5 · 2026-12-08
+
+- 首次开启未安装的官方聚合包开关时，
+  先通过宿主 `/api/dsh-atlas-alignment?atlas=<id>` 按当前运行的 DSH 版本解析兼容的 `dsh-<版本线>` npm 目标版本与注册表，
+  避免在 DSH 0.2.3+ 上安装 `latest`（0.2.2 线）导致版本不兼容失败。
+
 ## 0.2.4 · 2026-12-08
 
 - 修复在 DSH `0.2.3-alpha.4` 下调用 `/api/dsh-atlas-aggregates` 与 `/api/dsh-atlas-alignment` 时
