@@ -356,19 +356,35 @@ test('resolves target version via authoritative DSH dist-tag first, then compati
   assert.equal(resolveTargetVersion(packument, '0.2.2-rc.5'), '0.2.1')
 
   const noTagPackument = {
-    'dist-tags': { latest: '0.2.1' },
+    'dist-tags': {
+      latest: '0.3.0',
+      'dsh-0.2.2': '0.2.1',
+      'dsh-preview': '0.3.1-beta.1',
+    },
     versions: {
-      '0.2.1': { engines: { dsh: '>=0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.2.0': { engines: { dsh: '>=0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.2.1': { engines: { dsh: '>=0.2.2-rc.5 <0.2.3-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
       '0.3.0-alpha.1': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
       '0.3.0': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
       '0.3.1-beta.1': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
     },
   }
-  // Stable DSH prefers highest stable compatible version over prerelease.
+  // Stable DSH prefers highest stable compatible active dist-tag over prerelease.
   assert.equal(resolveTargetVersion(noTagPackument, '0.2.3'), '0.3.0')
-  // Prerelease DSH picks highest compatible version overall.
+  // Prerelease DSH picks highest compatible active dist-tag overall.
   assert.equal(resolveTargetVersion(noTagPackument, '0.2.3-alpha.4'), '0.3.1-beta.1')
   assert.equal(resolveTargetVersion(noTagPackument, '0.2.1'), undefined)
+
+  // Regression: never fall back to superseded untagged historical versions lacking upper bounds.
+  const boundedLatestPackument = {
+    'dist-tags': { latest: '0.2.1' },
+    versions: {
+      '0.2.0': { engines: { dsh: '>=0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+      '0.2.1': { engines: { dsh: '>=0.2.2-rc.5 <0.2.3-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } },
+    },
+  }
+  assert.equal(resolveTargetVersion(boundedLatestPackument, '0.2.3-alpha.4'), undefined)
+  assert.equal(resolveTargetVersion(boundedLatestPackument, '0.2.2-rc.5'), '0.2.1')
 })
 
 test('builds alignment plan skipping uninstalled and local bundles, falling back across registries, and ordering self last', async () => {

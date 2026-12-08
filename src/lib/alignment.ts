@@ -216,10 +216,18 @@ export function resolveTargetVersion(packument: unknown, dshVersion: string): st
     }
   }
 
-  // Priority 2: highest compatible version declaring a matching `engines.dsh`.
+  // Priority 2: highest compatible active dist-tag head (`latest` or `dsh-*`) declaring a matching `engines.dsh`.
+  // Never fall back to untagged superseded versions in `versions`, which may lack train upper bounds.
+  const activeTagged = new Set<string>()
+  for (const [tag, rawVersion] of Object.entries(distTags ?? {})) {
+    if (tag !== 'latest' && !tag.startsWith('dsh-')) continue
+    if (typeof rawVersion === 'string' && Object.prototype.hasOwnProperty.call(versions, rawVersion)) {
+      activeTagged.add(rawVersion)
+    }
+  }
   const compatible: string[] = []
-  for (const [versionKey, rawEntry] of Object.entries(versions)) {
-    const entry = asRecord(rawEntry)
+  for (const versionKey of activeTagged) {
+    const entry = asRecord(versions[versionKey])
     const enginesDsh = asRecord(entry?.engines)?.dsh
     if (typeof enginesDsh !== 'string') continue
     if (!isUsableVersionEntry(versionKey, entry, dshVersion)) continue

@@ -71,9 +71,14 @@ type AlignmentStage =
 
 type AlignmentNotice =
   | { readonly kind: 'upToDate'; readonly version: string }
+  | { readonly kind: 'skippedOnly'; readonly count: number; readonly version: string }
   | { readonly kind: 'completed'; readonly count: number; readonly version: string; readonly restart: boolean }
   | { readonly kind: 'checkFailed'; readonly detail?: string }
   | { readonly kind: 'applyFailed'; readonly completed: number; readonly name: string; readonly detail?: string }
+
+function countUnalignedSkips(plan: AlignmentPlan): number {
+  return plan.skipped.filter(item => item.reason !== 'aligned' && item.reason !== 'not-installed').length
+}
 
 interface Snapshot {
   readonly inventory: Inventory
@@ -249,11 +254,16 @@ export function apply(ctx: ClientContext): void {
       return undefined
     }
     const { plan } = answer
+    const skippedCount = countUnalignedSkips(plan)
     update({
       dshVersion: plan.dshVersion,
       alignStage: undefined,
       alignPlan: plan,
-      alignNotice: plan.changes.length === 0 ? { kind: 'upToDate', version: plan.dshVersion } : undefined,
+      alignNotice: plan.changes.length === 0
+        ? skippedCount > 0
+          ? { kind: 'skippedOnly', count: skippedCount, version: plan.dshVersion }
+          : { kind: 'upToDate', version: plan.dshVersion }
+        : undefined,
     })
     return plan
   }
@@ -446,9 +456,7 @@ export function apply(ctx: ClientContext): void {
       && alignPlan.changes.length > 0
       && (!needsUpgrade || canUpdate)
       && (!needsDowngrade || (canRemove && canInstall))
-    const hasAlignmentWarnings = alignPlan?.skipped.some(item =>
-      item.reason === 'lookup-failed' || item.reason === 'no-compatible-version' || item.reason === 'self-downgrade-manual',
-    ) ?? false
+    const hasAlignmentWarnings = alignPlan !== undefined && countUnalignedSkips(alignPlan) > 0
 
     const describeSkippedReason = (item: AlignmentSkipItem): string => {
       switch (item.reason) {
@@ -625,7 +633,9 @@ export function apply(ctx: ClientContext): void {
                 >
                   {alignNotice.kind === 'upToDate'
                     ? t('alignUpToDate', { version: alignNotice.version })
-                    : alignNotice.kind === 'completed'
+                    : alignNotice.kind === 'skippedOnly'
+                      ? t('alignSkippedNotice', { count: String(alignNotice.count) })
+                      : alignNotice.kind === 'completed'
                       ? t(alignNotice.restart ? 'alignCompletedRestart' : 'alignCompleted', {
                         count: String(alignNotice.count),
                         version: alignNotice.version,

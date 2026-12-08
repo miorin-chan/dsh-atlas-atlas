@@ -1044,6 +1044,12 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
     },
   ]
 
+  let planSkipped: Array<Record<string, unknown>> = [
+    { packageName: '@miorin/dsh-atlas-list', atlas: 'list', reason: 'aligned', currentVersion: '0.3.0', targetVersion: '0.3.0' },
+    { packageName: '@miorin/dsh-atlas-visual', atlas: 'visual', reason: 'local-source', currentVersion: '0.2.0' },
+    { packageName: '@miorin/dsh-atlas-mobile', atlas: 'mobile', reason: 'not-installed' },
+  ]
+
   globalThis.fetch = (async (url: unknown) => {
     const target = String(url)
     fetchUrls.push(target)
@@ -1063,11 +1069,7 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
               dshVersion: '0.2.3-alpha.4',
               trainTag: 'dsh-0.2.3',
               changes: planChanges,
-              skipped: [
-                { packageName: '@miorin/dsh-atlas-list', atlas: 'list', reason: 'aligned', currentVersion: '0.3.0', targetVersion: '0.3.0' },
-                { packageName: '@miorin/dsh-atlas-visual', atlas: 'visual', reason: 'local-source', currentVersion: '0.2.0' },
-                { packageName: '@miorin/dsh-atlas-mobile', atlas: 'mobile', reason: 'not-installed' },
-              ],
+              skipped: planSkipped,
             },
           }
         },
@@ -1184,7 +1186,7 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
     ])
     assert.equal(view!.root.findByProps({ 'data-atlas-align-status': 'completed' }) !== undefined, true)
 
-    // When already up-to-date (0 changes), check reports inline status without forcing a modal.
+    // When 0 changes exist but installed bundles were skipped (e.g. local-source), report skippedOnly and expose View details.
     planChanges = []
     await act(async () => {
       view!.root.findByProps({ 'data-atlas-align-check': '' }).props.onClick()
@@ -1192,7 +1194,28 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
       await Promise.resolve()
     })
     assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
+    assert.ok(view!.root.findByProps({ 'data-atlas-align-status': 'skippedOnly' }))
+    const detailsBtn = view!.root.findByProps({ 'data-atlas-align-review': '' })
+    await act(async () => { detailsBtn.props.onClick() })
+    const skippedModal = view!.root.findByProps({ 'data-primitive-modal': '' })
+    assert.ok(skippedModal.findByProps({ 'data-align-skipped': '@miorin/dsh-atlas-visual' }))
+    await act(async () => {
+      skippedModal.findByProps({ 'data-modal-autofocus': '' }).props.onClick()
+    })
+
+    // When all installed bundles are genuinely aligned (0 changes, only aligned/not-installed skips), report upToDate without review button.
+    planSkipped = [
+      { packageName: '@miorin/dsh-atlas-list', atlas: 'list', reason: 'aligned', currentVersion: '0.3.0', targetVersion: '0.3.0' },
+      { packageName: '@miorin/dsh-atlas-mobile', atlas: 'mobile', reason: 'not-installed' },
+    ]
+    await act(async () => {
+      view!.root.findByProps({ 'data-atlas-align-check': '' }).props.onClick()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
     assert.ok(view!.root.findByProps({ 'data-atlas-align-status': 'upToDate' }))
+    assert.equal(view!.root.findAllByProps({ 'data-atlas-align-review': '' }).length, 0)
 
     // When write permission is denied, the preview modal still lists changes while disabling confirmation.
     planChanges = [
