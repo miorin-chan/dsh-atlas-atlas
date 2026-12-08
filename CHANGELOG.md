@@ -1,5 +1,12 @@
 # 版本日志
 
+## 0.2.4 · 2026-12-08
+
+- 修复在 DSH `0.2.3-alpha.4` 下调用 `/api/dsh-atlas-aggregates` 与 `/api/dsh-atlas-alignment` 时
+  因重复调用 `connection.admit()` 触发 Cordis 4.2 注入异常返回空体 `HTTP 400` 的问题；
+  统一依赖 `connection.fetch.register` 宿主层已完成鉴权的 owner 准入机制。
+- 增强前端请求解析容错：当宿主返回空体或非 JSON 错误响应时明确提示 `HTTP <状态码>` 而非裸 JSON 解析异常。
+
 ## 0.2.3 · 2026-12-08
 
 - 收紧版本对齐的回退解析策略：仅检查当前活跃的 npm `dist-tags`（`latest` 与 `dsh-*`），

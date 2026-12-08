@@ -1243,6 +1243,23 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
     const readOnlyModal = view!.root.findByProps({ 'data-primitive-modal': '' })
     assert.equal(readOnlyModal.findByProps({ 'data-atlas-align-confirm': '' }).props.disabled, true)
     assert.ok(readOnlyModal.findAll(node => node.children?.includes('writeDenied')).length > 0)
+    await act(async () => {
+      readOnlyModal.findByProps({ 'data-modal-autofocus': '' }).props.onClick()
+    })
+
+    // Non-JSON / empty HTTP error responses surface a clean HTTP status detail rather than JSON parse crashes.
+    globalThis.fetch = (async () => ({
+      ok: false,
+      status: 400,
+      async text() { return '' },
+    })) as unknown as typeof fetch
+    await act(async () => {
+      view!.root.findByProps({ 'data-atlas-align-check': '' }).props.onClick()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    assert.ok(view!.root.findByProps({ 'data-atlas-align-status': 'checkFailed' }))
+    assert.ok(view!.root.findAllByType('code').some(node => node.children.includes('HTTP 400')))
   } finally {
     globalThis.fetch = originalFetch
     if (view !== undefined) act(() => view.unmount())

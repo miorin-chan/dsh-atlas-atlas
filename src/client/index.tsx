@@ -100,6 +100,19 @@ function resolveFetch(): TransportFetch | undefined {
   return undefined
 }
 
+async function parseResponseJson(response: Response): Promise<unknown> {
+  if (typeof response.text === 'function') {
+    const rawText = await response.text()
+    if (rawText.trim() === '') return undefined
+    try {
+      return JSON.parse(rawText)
+    } catch {
+      return undefined
+    }
+  }
+  return await response.json()
+}
+
 async function fetchDiscoveredAggregates(signal?: AbortSignal): Promise<{
   readonly aggregates: readonly DiscoveredAggregate[]
   readonly dshVersion?: string
@@ -111,7 +124,7 @@ async function fetchDiscoveredAggregates(signal?: AbortSignal): Promise<{
       method: 'GET',
       ...(signal !== undefined ? { signal } : {}),
     })
-    const payload = await response.json() as { ok?: boolean; value?: unknown; dshVersion?: unknown }
+    const payload = await parseResponseJson(response) as { ok?: boolean; value?: unknown; dshVersion?: unknown } | undefined
     if (!payload?.ok || !Array.isArray(payload.value)) return { aggregates: [] }
     const aggregates = payload.value.filter(
       (item): item is DiscoveredAggregate => item !== null
@@ -139,13 +152,15 @@ async function fetchAlignmentPlan(signal?: AbortSignal): Promise<
       method: 'GET',
       ...(signal !== undefined ? { signal } : {}),
     })
-    const payload = await response.json() as { ok?: boolean; value?: unknown; error?: unknown; detail?: unknown }
+    const payload = await parseResponseJson(response) as { ok?: boolean; value?: unknown; error?: unknown; detail?: unknown } | undefined
     if (!payload?.ok || payload.value === null || typeof payload.value !== 'object') {
       const detail = typeof payload?.detail === 'string'
         ? payload.detail
         : typeof payload?.error === 'string'
           ? payload.error
-          : undefined
+          : typeof response.status === 'number' && response.status > 0
+            ? `HTTP ${response.status}`
+            : undefined
       return { ok: false, ...(detail !== undefined ? { detail } : {}) }
     }
     const plan = payload.value as AlignmentPlan

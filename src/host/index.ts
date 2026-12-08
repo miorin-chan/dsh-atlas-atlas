@@ -29,11 +29,7 @@ export function apply(ctx: Context): void {
       path: AGGREGATES_ROUTE,
       methods: ['GET'],
       requestBody: 'buffered',
-      async fetch(request) {
-        const admitted = scope.connection.admit(request)
-        if ('rejection' in admitted || admitted.peer !== scope.connection.browserPeer) {
-          return reply({ ok: false, error: 'forbidden' }, 'rejection' in admitted ? admitted.rejection : 403)
-        }
+      async fetch() {
         try {
           const [aggregates, dshVersion] = await Promise.all([
             discoverInstalledAggregates(scope.pluginManager, profileDir),
@@ -58,11 +54,7 @@ export function apply(ctx: Context): void {
       path: ALIGNMENT_ROUTE,
       methods: ['GET'],
       requestBody: 'buffered',
-      async fetch(request) {
-        const admitted = scope.connection.admit(request)
-        if ('rejection' in admitted || admitted.peer !== scope.connection.browserPeer) {
-          return reply({ ok: false, error: 'forbidden' }, 'rejection' in admitted ? admitted.rejection : 403)
-        }
+      async fetch() {
         try {
           const dshVersion = await readDshRuntimeVersion(installAnchor)
           if (dshVersion === undefined) {

@@ -621,7 +621,7 @@ test('executes alignment upgrades and downgrades sequentially and restores on do
   ])
 })
 
-test('host routes return dshVersion on aggregates read, gate non-browser peers, and serve alignment plan', async t => {
+test('host routes return dshVersion on aggregates read and serve alignment plan without calling connection.admit', async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'atlas-host-align-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const installAnchor = join(root, 'package.json')
@@ -629,9 +629,7 @@ test('host routes return dshVersion on aggregates read, gate non-browser peers, 
   assert.equal(await readDshRuntimeVersion(installAnchor), '0.2.3-alpha.4')
   assert.equal(await readDshRuntimeVersion(join(root, 'missing.json')), undefined)
 
-  const routes = new Map<string, (req: Request) => Promise<Response>>()
-  const browserPeer = Symbol('browser')
-  let activePeer: unknown = browserPeer
+  const routes = new Map<string, { methods: readonly string[]; requestBody: string; fetch: (req: Request) => Promise<Response> }>()
   const originalFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = originalFetch })
   globalThis.fetch = (async () => ({
@@ -667,11 +665,12 @@ test('host routes return dshVersion on aggregates read, gate non-browser peers, 
           },
         },
         connection: {
-          browserPeer,
-          admit: () => ({ peer: activePeer }),
+          admit() {
+            throw new Error('must not call connection.admit inside connection.fetch.register')
+          },
           fetch: {
-            register(entry: { path: string; fetch: (req: Request) => Promise<Response> }) {
-              routes.set(entry.path, entry.fetch)
+            register(entry: { path: string; methods: readonly string[]; requestBody: string; fetch: (req: Request) => Promise<Response> }) {
+              routes.set(entry.path, entry)
               return () => routes.delete(entry.path)
             },
           },
@@ -681,21 +680,23 @@ test('host routes return dshVersion on aggregates read, gate non-browser peers, 
     },
   } as never)
 
-  const aggRes = await routes.get('/api/dsh-atlas-aggregates')!(new Request('http://127.0.0.1/api/dsh-atlas-aggregates'))
+  const aggRoute = routes.get('/api/dsh-atlas-aggregates')!
+  assert.deepEqual(aggRoute.methods, ['GET'])
+  assert.equal(aggRoute.requestBody, 'buffered')
+  const aggRes = await aggRoute.fetch(new Request('http://127.0.0.1/api/dsh-atlas-aggregates'))
   assert.equal(aggRes.status, 200)
   const aggJson = await aggRes.json() as { ok: boolean; dshVersion?: string; value: unknown[] }
   assert.equal(aggJson.ok, true)
   assert.equal(aggJson.dshVersion, '0.2.3-alpha.4')
 
-  const alignRes = await routes.get(ALIGNMENT_ROUTE)!(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}`))
+  const alignRoute = routes.get(ALIGNMENT_ROUTE)!
+  assert.deepEqual(alignRoute.methods, ['GET'])
+  assert.equal(alignRoute.requestBody, 'buffered')
+  const alignRes = await alignRoute.fetch(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}`))
   assert.equal(alignRes.status, 200)
   const alignJson = await alignRes.json() as { ok: boolean; value: { dshVersion: string; changes: AlignmentChangeItem[] } }
   assert.equal(alignJson.ok, true)
   assert.equal(alignJson.value.dshVersion, '0.2.3-alpha.4')
   assert.equal(alignJson.value.changes.length, 1)
   assert.equal(alignJson.value.changes[0]?.packageName, ATLAS_BUNDLES.workspace)
-
-  activePeer = Symbol('other')
-  const deniedRes = await routes.get(ALIGNMENT_ROUTE)!(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}`))
-  assert.equal(deniedRes.status, 403)
 })
