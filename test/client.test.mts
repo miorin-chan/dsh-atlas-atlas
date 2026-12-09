@@ -9,6 +9,8 @@ import * as ReactJsxRuntime from 'react/jsx-runtime'
 import { createElement, useState as reactUseState } from 'react'
 import { act, create } from 'react-test-renderer'
 
+;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+
 let registration: { id: string; factory: (require: (id: string) => unknown) => { inject: string[]; apply: (ctx: unknown) => void } }
 ;(globalThis as Record<string, unknown>).window = {
   __ModuleLoader__: { load(entry: typeof registration) { registration = entry } },
@@ -534,20 +536,36 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
   const appRequire = createRequire(import.meta.url)
   const rendererPath = appRequire.resolve('@deepseek-ai/dsh-client-ui-renderer/client')
   const rendererRequire = createRequire(rendererPath)
-  let rendererEntry: { id: string; factory: (req: (id: string) => unknown) => { apply: (c: unknown) => void } } | undefined
-  vm.runInNewContext(readFileSync(rendererPath, 'utf8'), {
-    window: { __ModuleLoader__: { load(payload: typeof rendererEntry) { rendererEntry = payload } } },
-    queueMicrotask,
-    console,
+  const slotsPath = rendererRequire.resolve('@deepseek-ai/dsh-client-ui-slots/client')
+  const slotsRequire = createRequire(slotsPath)
+  const loadLoaderBundle = <T,>(bundlePath: string, req: (id: string) => unknown): { id: string; exports: T } => {
+    let entry: { id: string; factory: (r: (id: string) => unknown) => T } | undefined
+    vm.runInNewContext(readFileSync(bundlePath, 'utf8'), {
+      window: { __ModuleLoader__: { load(payload: typeof entry) { entry = payload } } },
+      queueMicrotask,
+      console,
+    })
+    assert.ok(entry !== undefined, `missing __ModuleLoader__ registration in ${bundlePath}`)
+    return { id: entry.id, exports: entry.factory(req) }
+  }
+  const slotsBundle = loadLoaderBundle(slotsPath, id => {
+    if (id === 'react') return ReactNamespace
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime
+    if (id === '@deepseek-ai/cordis') return appRequire(id)
+    return slotsRequire(id)
   })
-  assert.equal(rendererEntry?.id, '@deepseek-ai/dsh-client-ui-renderer')
-  const uiRendererMod = rendererEntry!.factory(id => {
+  const rendererBundle = loadLoaderBundle<{ apply: (c: unknown) => void }>(rendererPath, id => {
     if (id === 'react') return ReactNamespace
     if (id === 'react/jsx-runtime') return ReactJsxRuntime
     if (id === 'react-dom' || id === 'react-dom/client') return {}
     if (id === '@deepseek-ai/cordis') return appRequire(id)
+    if (id === '@deepseek-ai/dsh-client-ui-slots' || id === '@deepseek-ai/dsh-client-ui-slots/client') {
+      return slotsBundle.exports
+    }
     return rendererRequire(id)
   })
+  assert.equal(rendererBundle.id, '@deepseek-ai/dsh-client-ui-renderer')
+  const uiRendererMod = rendererBundle.exports
 
   const ctx = new Context()
   uiRendererMod.apply(ctx)
