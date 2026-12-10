@@ -65,8 +65,9 @@ function fixture(others: Array<Record<string, unknown>> = []) {
 const ignoreProgress = () => {}
 
 test('installs and enables each missing Atlas from the npm registry and reuses it on the next enable', async () => {
-  assert.deepEqual(Object.keys(ATLAS_BUNDLES), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile'])
+  assert.deepEqual(Object.keys(ATLAS_BUNDLES), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime'])
   assert.equal(ATLAS_BUNDLES.list, '@miorin/dsh-atlas-list')
+  assert.equal(ATLAS_BUNDLES.runtime, '@miorin/dsh-atlas-runtime')
   const { manager, profile, writes } = fixture()
   const registryAtlases = Object.entries(ATLAS_BUNDLES) as Array<[keyof typeof ATLAS_BUNDLES, string]>
   for (const [atlas, name] of registryAtlases) {
@@ -483,6 +484,7 @@ test('builds alignment plan skipping uninstalled and local bundles, falling back
   assert.equal(skippedByPkg.get(ATLAS_BUNDLES.visual)?.reason, 'local-source')
   assert.equal(skippedByPkg.get(ATLAS_BUNDLES.plugin)?.reason, 'non-registry-source')
   assert.equal(skippedByPkg.get(ATLAS_BUNDLES.mobile)?.reason, 'not-installed')
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.runtime)?.reason, 'not-installed')
   // Must NOT fetch npm for uninstalled, local-source, or git-source bundles.
   assert.equal(fetchedUrls.some(url => url.includes('dsh-atlas-continuity') || url.includes('dsh-atlas-visual') || url.includes('dsh-atlas-plugin')), false)
 
@@ -783,6 +785,7 @@ test('resolveAtlasInstallTarget and setAtlasEnabled install the DSH-compatible r
     },
   }
 
+  if ('incompatible' in resolved) assert.fail('expected compatible install target')
   const notice = await setAtlasEnabled(manager, 'session', true, () => {}, async () => resolved)
   assert.equal(notice, undefined)
   assert.equal(enabled, true)
@@ -792,4 +795,96 @@ test('resolveAtlasInstallTarget and setAtlasEnabled install the DSH-compatible r
       options: { registry: customRegistry, saveExact: true, enabled: false },
     },
   ])
+})
+
+test('blocks installing deprecated-only runtime release from npm while allowing locally linked toggles', async t => {
+  const customRegistry = 'https://mirror.example.test/'
+  const deprecatedPackument = {
+    'dist-tags': { latest: '0.1.0' },
+    versions: {
+      '0.1.0': {
+        deprecated: 'Superseded by 0.2.0',
+        engines: { dsh: '>=0.2.2-rc.5' },
+        dsh: { bundle: { patch: './cordis.patch.yml' } },
+      },
+    },
+  }
+  const deprecatedFetch = (async () => ({
+    ok: true,
+    status: 200,
+    async json() { return deprecatedPackument },
+  })) as unknown as typeof fetch
+
+  const resolution = await resolveAtlasInstallTarget({
+    atlas: 'runtime',
+    dshVersion: '0.2.3-alpha.4',
+    registries: [customRegistry],
+    fetchImpl: deprecatedFetch,
+  })
+  assert.deepEqual(resolution, { incompatible: true })
+
+  // Host alignment route surfaces HTTP 409 no-compatible-version instead of unpinned fallback.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'atlas-host-runtime-')))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const installAnchor = join(root, 'package.json')
+  writeFileSync(installAnchor, JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.3-alpha.4' }))
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  globalThis.fetch = deprecatedFetch
+
+  const routes = new Map<string, { fetch: (req: Request) => Promise<Response> }>()
+  applyHost({
+    inject(_deps: string[], callback: (scope: Record<string, unknown>) => void) {
+      callback({
+        profileContext: { dir: root, installAnchor },
+        pluginManager: {
+          async listBundles() { return [] },
+          async registries() { return { registry: customRegistry, fallbackRegistries: [], resolved: null } },
+        },
+        connection: {
+          fetch: {
+            register(entry: { path: string; fetch: (req: Request) => Promise<Response> }) {
+              routes.set(entry.path, entry)
+              return () => routes.delete(entry.path)
+            },
+          },
+        },
+        effect(fn: () => () => void) { fn() },
+      })
+    },
+  } as never)
+
+  const alignRoute = routes.get(ALIGNMENT_ROUTE)!
+  const runtimeRes = await alignRoute.fetch(new Request(`http://127.0.0.1${ALIGNMENT_ROUTE}?atlas=runtime`))
+  assert.equal(runtimeRes.status, 409)
+  assert.deepEqual(await runtimeRes.json(), { ok: false, error: 'no-compatible-version' })
+
+  // Client helper fails closed without calling installBundle when resolver rejects incompatible release.
+  const { manager, profile, writes } = fixture()
+  const blockedNotice = await setAtlasEnabled(manager, 'runtime', true, ignoreProgress, async () => {
+    throw new Error('No compatible published version for this DSH')
+  })
+  assert.deepEqual(blockedNotice, {
+    kind: 'installFailed',
+    detail: 'No compatible published version for this DSH',
+  })
+  assert.deepEqual(writes, [])
+  assert.equal(profile.has(ATLAS_BUNDLES.runtime), false)
+
+  // Locally linked @miorin/dsh-atlas-runtime toggles cleanly without invoking installBundle or resolver.
+  const runtime = ATLAS_BUNDLES.runtime
+  const linked = fixture([newBundle(runtime, { source: 'link:/atlas/dsh-atlas-runtime' })])
+  let resolverCalls = 0
+  assert.equal(
+    await setAtlasEnabled(linked.manager, 'runtime', true, ignoreProgress, async () => {
+      resolverCalls += 1
+      throw new Error('should not query registry for installed bundle')
+    }),
+    undefined,
+  )
+  assert.equal(linked.profile.get(runtime)!.enabled, true)
+  assert.equal(await setAtlasEnabled(linked.manager, 'runtime', false, ignoreProgress), undefined)
+  assert.equal(linked.profile.get(runtime)!.enabled, false)
+  assert.equal(resolverCalls, 0)
+  assert.deepEqual(linked.writes, [['set', runtime, true], ['set', runtime, false]])
 })

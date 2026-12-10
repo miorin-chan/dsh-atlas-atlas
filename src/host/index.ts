@@ -72,6 +72,9 @@ export function apply(ctx: Context): void {
               ...(dshVersion !== undefined ? { dshVersion } : {}),
               registries: resolveRegistryList(registries),
             })
+            if ('incompatible' in target) {
+              return reply({ ok: false, error: 'no-compatible-version' }, 409)
+            }
             return reply({ ok: true, value: target })
           }
           const dshVersion = await readDshRuntimeVersion(installAnchor)

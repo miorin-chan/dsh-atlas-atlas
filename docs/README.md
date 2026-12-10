@@ -1,7 +1,7 @@
 # 模块模块化改良计划开发与验证
 
 - [产品设计](../DESIGN.md)：总管理卡的问题、目标体验、安全边界与成功标准。
-- [使用说明](../README.zh.md) · [English README](../README.md)：管理卡的安装与七个开关。
+- [使用说明](../README.zh.md) · [English README](../README.md)：管理卡的安装与八个开关。
 - 命名、行为、构建与实测记录见下文各节。
 
 ## 命名与本地化
@@ -14,18 +14,20 @@
 ## 行为
 
 管理卡本身不依赖第三方运行时 npm 包（仅随附内部伴随子插件 `@miorin/dsh-atlas-profile` 挂载原生设置页签，
-可在组件行单独停用），通过 `plugins.bundle.config` 插槽按工作区、会话、列表、脉络、外观、
-插件、移动端的顺序渲染七个开关，同时提供零依赖只读 Host 路由 `GET /api/dsh-atlas-aggregates`（浏览器会话鉴权），
+可在组件行单独停用），通过 `plugins.bundle.config` 插槽按工作区、会话、列表、脉络、外观、插件、移动端、
+运行时的顺序渲染八个开关，同时提供零依赖只读 Host 路由 `GET /api/dsh-atlas-aggregates`（浏览器会话鉴权），
 从已安装 profile 包的 `package.json` 读取 `dsh.aggregate` 声明以发现包括未启用聚合包在内的第三方聚合包。
 管理卡从 `pluginManager.listBundles` 获取当前 profile 的整包状态，
 并在收到 `plugin-manager/changed` 或连接恢复后同步刷新。
-对已启用且暴露了 `dsh-aggregate.config:<bundleName>` Slot Factory 的聚合包（包含官方七个与自动发现的聚合包），
+对已启用且暴露了 `dsh-aggregate.config:<bundleName>` Slot Factory 的聚合包（包含官方八个与自动发现的聚合包），
 管理卡订阅 `plugins.bundle.config` 与成员子槽变更，
 在唯一列表内直接将可配置成员的标题（及图标）作为展开/折叠开关（默认收起）：
 点击标题后就在该行下方缩进并带竖向引导线原位展开全部活跃成员设置（内部各子插件同样以子标题控制折叠/展开）。
 对于已安装的官方或自动发现的聚合包，点击标题右侧跳转按钮调用 `ctx.pluginNavigation.openBundle` 打开详情页。
 
-开启尚未安装的成员包时，管理卡按包名调用 DSH 的 `installBundle`，请求 npm 公共 registry，保存实际安装的精确版本。
+开启尚未安装的成员包时，管理卡先通过 `GET /api/dsh-atlas-alignment?atlas=<key>` 查询与当前 DSH 版本兼容的精确版本，
+再调用 DSH 的 `installBundle` 从配置的 registry 安装并保存精确版本；若注册表明确无兼容版本（例如仅存在已弃用旧版），
+路由返回 `409` `no-compatible-version`，客户端直接报错提示且不调用 `installBundle`。
 安装后先读取目标 bundle，检查行 ID 是否已由其他启用的 bundle 定义，再保存启用状态。
 若启用在保存选择后失败，管理卡尝试恢复停用状态并报告结果。
 开启和关闭已安装成员时直接调用 `setBundleEnabled`，完整保留已有安装来源（包括本地链接或 overlay）与逐项设置。
@@ -36,10 +38,10 @@
 总管理卡在列表顶部展示当前运行的 DSH 版本（由只读 `GET /api/dsh-atlas-aggregates` 从 `profileContext.installAnchor`
 一并读取，打开页面本身不发外网请求）并提供显式「检查版本对齐」按钮。
 仅当用户点击检查时，客户端调用浏览器鉴权的 `GET /api/dsh-atlas-alignment`，按 `pluginManager.registries()` 配置的
-注册表查询已从注册表安装的官方七个聚合包与本总管理卡自身的目标兼容版本（优先命中 `dsh-<版本线>` dist-tag，
+注册表查询已从注册表安装的官方八个聚合包与本总管理卡自身的目标兼容版本（优先命中 `dsh-<版本线>` dist-tag，
 否则按 `engines.dsh` 区间取最高兼容版本；跳过未安装、本地 `link:`/`file:` 与非注册表来源包）。
 存在变更时弹出原生 `Modal` 列出目标 DSH 版本、全部升级/回退项及跳过项，
-仅在用户确认后按「先七个主题包、最后总管理卡自身」顺序执行：升级调用 DSH 原生 `updateBundle`；
+仅在用户确认后按「先八个主题包、最后总管理卡自身」顺序执行：升级调用 DSH 原生 `updateBundle`；
 主题包降级调用 `removeBundle` + `installBundle`（保留原启停状态并在失败时尽量恢复原版本），
 总管理卡自身的降级显式标为需手动处理以免中途卸载控制面。
 

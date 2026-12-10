@@ -2,8 +2,8 @@
 
 [简体中文](README.zh.md)
 
-Manage the workspace, session, list, continuity, visual, plugin,
-and mobile bundles—and any other installed `dsh.aggregate` bundles—from one page.
+Manage the workspace, session, list, continuity, visual, plugin, mobile,
+and runtime bundles—and any other installed `dsh.aggregate` bundles—from one page.
 In DeepSeek Harness Web or Desktop, open **Plugins → Add plugin** and enter `@miorin/dsh-atlas-atlas`.
 Once installed, choose an experience profile or high-level preferences directly in **Settings → Atlas**,
 or open **Plugins → Atlas Modular Improvement Plan** to toggle bundles and expand sub-plugin settings inline.
@@ -29,7 +29,8 @@ in a developer profile.
 
 ## Screenshots
 
-The **Atlas Modular Improvement Plan** lists all seven bundles in canonical order with four enabled
+The **Atlas Modular Improvement Plan** lists the official bundles in canonical order (captured
+before adding the eighth **Runtime** row, showing the first seven bundles with four enabled)
 and **Workspace Modular Improvement Plan** expanded to show its four member switches.
 The screenshots show the Chinese UI.
 

@@ -17,6 +17,7 @@ export const ATLAS_BUNDLES = {
   visual: '@miorin/dsh-atlas-visual',
   plugin: '@miorin/dsh-atlas-plugin',
   mobile: '@miorin/dsh-atlas-mobile',
+  runtime: '@miorin/dsh-atlas-runtime',
 } as const
 
 export type Atlas = keyof typeof ATLAS_BUNDLES

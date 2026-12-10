@@ -319,13 +319,15 @@ async function lookupTargetVersion(
   return answeredCleanly ? { status: 'no-match' } : { status: 'failed', detail: lastError }
 }
 
+export type InstallTargetResolution = InstallSpec | { readonly incompatible: true }
+
 export async function resolveAtlasInstallTarget(options: {
   readonly atlas: Atlas
   readonly dshVersion?: string
   readonly registries?: readonly string[]
   readonly fetchImpl?: typeof fetch
   readonly timeoutMs?: number
-}): Promise<InstallSpec> {
+}): Promise<InstallTargetResolution> {
   const packageName = ATLAS_BUNDLES[options.atlas]
   const registries = options.registries && options.registries.length > 0 ? options.registries : [NPM_REGISTRY]
   const defaultRegistry = registries[0]!
@@ -341,6 +343,9 @@ export async function resolveAtlasInstallTarget(options: {
   )
   if (looked.status === 'found') {
     return { spec: `${packageName}@${looked.version}`, registry: looked.registry }
+  }
+  if (looked.status === 'no-match') {
+    return { incompatible: true }
   }
   return { spec: packageName, registry: defaultRegistry }
 }

@@ -176,24 +176,28 @@ async function fetchAlignmentPlan(signal?: AbortSignal): Promise<
   }
 }
 
-async function fetchAtlasInstallSpec(atlas: Atlas): Promise<InstallSpec> {
+async function fetchAtlasInstallSpec(atlas: Atlas, noMatchMessage: string): Promise<InstallSpec> {
   const fallback: InstallSpec = { spec: ATLAS_BUNDLES[atlas], registry: NPM_REGISTRY }
   const fetchImpl = resolveFetch()
   if (fetchImpl === undefined) return fallback
+  let payload: { ok?: boolean; value?: unknown; error?: unknown } | undefined
   try {
     const response = await fetchImpl(`${ALIGNMENT_ROUTE}?atlas=${encodeURIComponent(atlas)}`, {
       method: 'GET',
     })
-    const payload = await parseResponseJson(response) as { ok?: boolean; value?: unknown } | undefined
-    if (!payload?.ok || payload.value === null || typeof payload.value !== 'object') return fallback
-    const { spec, registry } = payload.value as { spec?: unknown; registry?: unknown }
-    if (typeof spec !== 'string' || spec === '' || typeof registry !== 'string' || registry === '') {
-      return fallback
-    }
-    return { spec, registry }
+    payload = await parseResponseJson(response) as { ok?: boolean; value?: unknown; error?: unknown } | undefined
   } catch {
     return fallback
   }
+  if (payload?.ok === false && payload.error === 'no-compatible-version') {
+    throw new Error(noMatchMessage)
+  }
+  if (!payload?.ok || payload.value === null || typeof payload.value !== 'object') return fallback
+  const { spec, registry } = payload.value as { spec?: unknown; registry?: unknown }
+  if (typeof spec !== 'string' || spec === '' || typeof registry !== 'string' || registry === '') {
+    return fallback
+  }
+  return { spec, registry }
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -207,6 +211,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 export function apply(ctx: ClientContext): void {
   const manager = ctx.remote.pluginManager
+  const t = ctx.locale.bind(NS)
   const listeners = new Set<() => void>()
   let snapshot: Snapshot = { inventory: undefined, discovered: [], notices: {} }
   let refreshId = 0
@@ -263,7 +268,13 @@ export function apply(ctx: ClientContext): void {
     const progress = (stage: Progress) => update({ activity: { atlas, stage } })
     progress(enabled ? 'enabling' : 'disabling')
     update({ notices: { ...snapshot.notices, [atlas]: undefined } })
-    const notice = await setAtlasEnabled(manager, atlas, enabled, progress, fetchAtlasInstallSpec)
+    const notice = await setAtlasEnabled(
+      manager,
+      atlas,
+      enabled,
+      progress,
+      targetAtlas => fetchAtlasInstallSpec(targetAtlas, t('alignSkipNoMatch')),
+    )
     update({ notices: { ...snapshot.notices, [atlas]: notice && { enabled, notice } } })
     await refresh()
     update({ activity: undefined })
@@ -348,7 +359,6 @@ export function apply(ctx: ClientContext): void {
     update({ alignStage: undefined })
   }
 
-  const t = ctx.locale.bind(NS)
   const subscribeLocale = (listener: () => void) => ctx.locale.subscribe(listener)
   const localeSnapshot = () => ctx.locale.getSnapshot()
   const getPluginNavigation = () => (typeof ctx.get === 'function' ? ctx.get('pluginNavigation') : undefined)

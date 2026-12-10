@@ -172,15 +172,31 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
     pt: 'Plano de melhoria modular visual',
     ru: 'План модульного улучшения внешнего вида',
   }
+  const runtimeTitles: Record<string, string> = {
+    en: 'Runtime Modular Improvement Plan',
+    zh: '运行时模块化改良计划',
+    ja: 'ランタイムのモジュール型改善計画',
+    de: 'Modularer Verbesserungsplan für die Laufzeit',
+    es: 'Plan de mejora modular del entorno de ejecución',
+    fr: 'Plan d’amélioration modulaire de l’environnement d’exécution',
+    pt: 'Plano de melhoria modular do ambiente de execução',
+    ru: 'План модульного улучшения среды выполнения',
+  }
   assert.deepEqual(Object.keys(labels).sort(), Object.keys(listTitles).sort())
   for (const [language, localized] of Object.entries(labels)) {
     assert.deepEqual(Object.keys(localized).sort(), Object.keys(labels.en).sort())
     assert.equal(localized.list, listTitles[language], language)
     assert.equal(localized.visual, visualTitles[language], language)
+    assert.equal(localized.runtime, runtimeTitles[language], language)
     const visualLocaleUrl = new URL(`../../dsh-atlas-visual/locale/${language}.json`, import.meta.url)
     if (existsSync(visualLocaleUrl)) {
       const visualLocale = JSON.parse(readFileSync(visualLocaleUrl, 'utf8')) as { meta: { title: string } }
       assert.equal(visualLocale.meta.title, visualTitles[language], language)
+    }
+    const runtimeLocaleUrl = new URL(`../../dsh-atlas-runtime/locale/${language}.json`, import.meta.url)
+    if (existsSync(runtimeLocaleUrl)) {
+      const runtimeLocale = JSON.parse(readFileSync(runtimeLocaleUrl, 'utf8')) as { meta: { title: string } }
+      assert.equal(runtimeLocale.meta.title, runtimeTitles[language], language)
     }
     const { meta } = JSON.parse(readFileSync(new URL(`../locale/${language}.json`, import.meta.url), 'utf8')) as {
       meta: { title: string; description: string; detail: string }
@@ -203,7 +219,7 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
   assert.equal(subscriptions.size, 0)
 })
 
-test('renders seven Atlas switches and discovered aggregates without local-dev inputs or detail slots', async () => {
+test('renders eight Atlas switches and discovered aggregates without local-dev inputs or detail slots', async () => {
   const effects: Array<() => void> = []
   const fetchUrls: string[] = []
   const originalFetch = globalThis.fetch
@@ -274,9 +290,10 @@ test('renders seven Atlas switches and discovered aggregates without local-dev i
     assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
     const bundlesList = view!.root.findByProps({ 'data-atlas-panel': 'bundles' })
     const switches = bundlesList.findAllByProps({ role: 'switch' })
-    assert.deepEqual(switches.flatMap(item => item.props['aria-label'] ?? []), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile'])
+    assert.deepEqual(switches.flatMap(item => item.props['aria-label'] ?? []), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime'])
     assert.equal(switches.find(item => item.props['aria-label'] === 'continuity')?.props.disabled, false)
     assert.equal(switches.find(item => item.props['aria-label'] === 'visual')?.props.disabled, false)
+    assert.equal(switches.find(item => item.props['aria-label'] === 'runtime')?.props.disabled, false)
 
     const discoveredList = view!.root.findByProps({ 'data-discovered-aggregates': '' })
     assert.equal(discoveredList.findAll(n => n.children?.includes('Custom Aggregate')).length > 0, true)
@@ -1278,6 +1295,84 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
     })
     assert.ok(view!.root.findByProps({ 'data-atlas-align-status': 'checkFailed' }))
     assert.ok(view!.root.findAllByType('code').some(node => node.children.includes('HTTP 400')))
+  } finally {
+    globalThis.fetch = originalFetch
+    if (view !== undefined) act(() => view.unmount())
+    for (const dispose of effects.reverse()) dispose()
+  }
+})
+
+test('blocks installing an uninstalled Atlas when host reports no-compatible-version (HTTP 409)', async () => {
+  const effects: Array<() => void> = []
+  const installCalls: unknown[] = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (url: unknown) => {
+    const target = String(url)
+    if (target === '/api/dsh-atlas-aggregates') {
+      return {
+        ok: true,
+        status: 200,
+        async text() { return JSON.stringify({ ok: true, value: [], dshVersion: '0.2.3-alpha.4' }) },
+      } as unknown as Response
+    }
+    if (target === '/api/dsh-atlas-alignment?atlas=runtime') {
+      return {
+        ok: false,
+        status: 409,
+        async text() { return JSON.stringify({ ok: false, error: 'no-compatible-version' }) },
+      } as unknown as Response
+    }
+    throw new Error(`unexpected fetch: ${target}`)
+  }) as unknown as typeof fetch
+
+  const slots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  plugin.apply({
+    effect(install: () => () => void) { effects.push(install()) },
+    on: () => () => {},
+    remote: {
+      pluginManager: {
+        async listBundles() { return { ok: true, value: [] } },
+        async installBundle(spec: string, options?: Record<string, unknown>) {
+          installCalls.push([spec, options])
+          return { ok: true, value: { application: 'applied' } }
+        },
+        async setBundleEnabled() {
+          throw new Error('unexpected setBundleEnabled')
+        },
+      },
+      $on: () => () => {},
+    },
+    locale: {
+      bind: () => (key: string) => key,
+      resolveText: (value: unknown) => String(value),
+      register: () => () => {},
+      subscribe: () => () => {},
+      getSnapshot: () => 'en',
+    },
+    slots: {
+      inject: (_: string, register: () => () => void) => register(),
+      register(options: { name: string }, render: (props: Record<string, unknown>) => unknown) {
+        slots.set(options.name, render)
+        return () => { slots.delete(options.name) }
+      },
+    },
+  })
+
+  const Panel = slots.get('plugins.bundle.config')!
+  let view: ReturnType<typeof create> | undefined
+  try {
+    await act(async () => {
+      view = create(createElement(Panel as never, { view: 'page', useRemoteAccess: () => true }))
+    })
+    const runtimeRow = view!.root.findByProps({ 'data-atlas': 'runtime' })
+    const runtimeSwitch = runtimeRow.findByProps({ role: 'switch' })
+    await act(async () => {
+      runtimeSwitch.props.onClick()
+      for (let i = 0; i < 8; i += 1) await Promise.resolve()
+    })
+    assert.deepEqual(installCalls, [])
+    assert.ok(runtimeRow.findByProps({ 'data-atlas-status': 'installFailed' }))
+    assert.ok(runtimeRow.findAllByType('code').some(node => node.children.includes('alignSkipNoMatch')))
   } finally {
     globalThis.fetch = originalFetch
     if (view !== undefined) act(() => view.unmount())
