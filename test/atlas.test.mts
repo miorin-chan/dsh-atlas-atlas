@@ -7,6 +7,7 @@ import {
   ATLAS_BUNDLES,
   PACKAGE,
   canUninstallAtlas,
+  listAllBundles,
   setAtlasEnabled,
   uninstallAtlas,
   type Manager,
@@ -38,7 +39,13 @@ function fixture(others: Array<Record<string, unknown>> = []) {
   const profile = new Map([newBundle(PACKAGE, { enabled: true }), ...others].map(bundle => [bundle.name as string, bundle]))
   const writes: unknown[][] = []
   const manager = {
-    listBundles: async () => success([...profile.values()]),
+    listBundles: async (...args: unknown[]) => {
+      if (args.length !== 1) {
+        throw new Error(`client api: pluginManager/listBundles expected 1 argument(s), got ${args.length}`)
+      }
+      assert.deepEqual(args[0], {})
+      return success([...profile.values()])
+    },
     async installBundle(spec: string, options?: Record<string, unknown>) {
       writes.push(['install', spec, options])
       const name = (options?.expected as { name?: string } | undefined)?.name ?? spec
@@ -887,4 +894,31 @@ test('blocks installing deprecated-only runtime release from npm while allowing 
   assert.equal(linked.profile.get(runtime)!.enabled, false)
   assert.equal(resolverCalls, 0)
   assert.deepEqual(linked.writes, [['set', runtime, true], ['set', runtime, false]])
+})
+
+test('listAllBundles falls back on legacy 0-arg gateway and propagates non-arity errors', async () => {
+  const legacyCalls: unknown[][] = []
+  const legacyRes = await listAllBundles({
+    async listBundles(...args: unknown[]) {
+      legacyCalls.push(args)
+      if (args.length !== 0) {
+        throw new Error(`client api: pluginManager/listBundles expected 0 argument(s), got ${args.length}`)
+      }
+      return success([])
+    },
+  })
+  assert.equal(legacyRes.ok, true)
+  assert.deepEqual(legacyCalls, [[{}], []])
+
+  let errorCalls = 0
+  await assert.rejects(
+    () => listAllBundles({
+      async listBundles() {
+        errorCalls += 1
+        throw new Error('gateway/internal')
+      },
+    }),
+    /gateway\/internal/,
+  )
+  assert.equal(errorCalls, 1)
 })

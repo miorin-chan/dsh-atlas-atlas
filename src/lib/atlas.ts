@@ -24,6 +24,23 @@ export type Atlas = keyof typeof ATLAS_BUNDLES
 
 export type Manager = Pick<ClientRemote['pluginManager'], 'listBundles' | 'installBundle' | 'setBundleEnabled' | 'removeBundle'>
 
+/**
+ * Call Client `pluginManager.listBundles({})` for DSH 0.3.0+ strict positional arity,
+ * falling back to 0 arguments when running on legacy DSH 0.2.2/0.2.3 gateways.
+ */
+export async function listAllBundles(
+  manager: Pick<Manager, 'listBundles'>,
+): ReturnType<Manager['listBundles']> {
+  try {
+    return await manager.listBundles({})
+  } catch (error) {
+    if (error instanceof Error && /expected 0 argument/.test(error.message)) {
+      return await (manager.listBundles as () => ReturnType<Manager['listBundles']>)()
+    }
+    throw error
+  }
+}
+
 export interface InstallSpec {
   readonly spec: string
   readonly registry: string
@@ -63,7 +80,7 @@ export function canUninstallAtlas(bundle: BundleInfo | undefined): boolean {
 export async function uninstallAtlas(manager: Manager, atlas: Atlas): Promise<Notice | undefined> {
   try {
     const name = ATLAS_BUNDLES[atlas]
-    const inventory = resultValue(await manager.listBundles())
+    const inventory = resultValue(await listAllBundles(manager))
     if (!canUninstallAtlas(inventory.find(bundle => bundle.name === name))) return { kind: 'uninstallUnavailable' }
     return outcome(resultValue(await manager.removeBundle(name)), 'uninstallFailed')
   } catch (error) {
@@ -108,7 +125,7 @@ export async function setAtlasEnabled(
   let failure: Failure = 'inventoryFailed'
   let restart: Notice | undefined
   try {
-    let inventory = resultValue(await manager.listBundles())
+    let inventory = resultValue(await listAllBundles(manager))
     let bundle = inventory.find(item => item.name === name)
     if (Boolean(bundle?.enabled) === enabled) return
 
@@ -131,7 +148,7 @@ export async function setAtlasEnabled(
         if (notice !== undefined) return notice
       }
       failure = 'inventoryFailed'
-      inventory = resultValue(await manager.listBundles())
+      inventory = resultValue(await listAllBundles(manager))
       bundle = inventory.find(item => item.name === name)
       if (bundle === undefined || bundle.availability === 'missing') {
         return restart ?? { kind: 'installFailed', detail: name }

@@ -37,6 +37,7 @@ import {
   AGGREGATES_ROUTE,
   ATLAS_BUNDLES,
   canUninstallAtlas,
+  listAllBundles,
   NPM_REGISTRY,
   PACKAGE,
   setAtlasEnabled,
@@ -236,7 +237,7 @@ export function apply(ctx: ClientContext): void {
     let dshVersion: string | undefined = snapshot.dshVersion
     try {
       const [bundleResult, discovery] = await Promise.all([
-        manager.listBundles(),
+        listAllBundles(manager),
         fetchDiscoveredAggregates(),
       ])
       if (bundleResult.ok) inventory = bundleResult.value

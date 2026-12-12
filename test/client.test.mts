@@ -244,7 +244,11 @@ test('renders eight Atlas switches and discovered aggregates without local-dev i
     on: () => () => {},
     remote: {
       pluginManager: {
-        async listBundles() {
+        async listBundles(...args: unknown[]) {
+          if (args.length !== 1) {
+            throw new Error(`client api: pluginManager/listBundles expected 1 argument(s), got ${args.length}`)
+          }
+          assert.deepEqual(args[0], {})
           return {
             ok: true,
             value: [
@@ -1376,6 +1380,98 @@ test('blocks installing an uninstalled Atlas when host reports no-compatible-ver
   } finally {
     globalThis.fetch = originalFetch
     if (view !== undefined) act(() => view.unmount())
+    for (const dispose of effects.reverse()) dispose()
+  }
+})
+
+test('falls back on legacy 0-arg listBundles gateway and surfaces load failure on non-arity throw', async () => {
+  const originalFetch = globalThis.fetch
+  const effects: Array<() => void> = []
+  globalThis.fetch = (async () => ({
+    ok: true,
+    async json() { return { ok: true, value: [], dshVersion: '0.2.3-alpha.4' } },
+  })) as unknown as typeof fetch
+
+  const legacyCalls: unknown[][] = []
+  const legacySlots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  plugin.apply({
+    effect(install: () => () => void) { effects.push(install()) },
+    on: () => () => {},
+    remote: {
+      pluginManager: {
+        async listBundles(...args: unknown[]) {
+          legacyCalls.push(args)
+          if (args.length !== 0) {
+            throw new Error(`client api: pluginManager/listBundles expected 0 argument(s), got ${args.length}`)
+          }
+          return { ok: true, value: [] }
+        },
+      },
+      $on: () => () => {},
+    },
+    locale: {
+      bind: () => (key: string) => key,
+      resolveText: (value: unknown) => String(value),
+      register: () => () => {},
+      subscribe: () => () => {},
+      getSnapshot: () => 'en',
+    },
+    slots: {
+      inject: (_: string, register: () => () => void) => register(),
+      register(options: { name: string }, render: (props: Record<string, unknown>) => unknown) {
+        legacySlots.set(options.name, render)
+        return () => { legacySlots.delete(options.name) }
+      },
+    },
+  })
+
+  let failCalls = 0
+  const failSlots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  plugin.apply({
+    effect(install: () => () => void) { effects.push(install()) },
+    on: () => () => {},
+    remote: {
+      pluginManager: {
+        async listBundles() {
+          failCalls += 1
+          throw new Error('gateway/internal')
+        },
+      },
+      $on: () => () => {},
+    },
+    locale: {
+      bind: () => (key: string) => key,
+      resolveText: (value: unknown) => String(value),
+      register: () => () => {},
+      subscribe: () => () => {},
+      getSnapshot: () => 'en',
+    },
+    slots: {
+      inject: (_: string, register: () => () => void) => register(),
+      register(options: { name: string }, render: (props: Record<string, unknown>) => unknown) {
+        failSlots.set(options.name, render)
+        return () => { failSlots.delete(options.name) }
+      },
+    },
+  })
+
+  const LegacyPanel = legacySlots.get('plugins.bundle.config')!
+  const FailPanel = failSlots.get('plugins.bundle.config')!
+  let legacyView: ReturnType<typeof create> | undefined
+  let failView: ReturnType<typeof create> | undefined
+  try {
+    await act(async () => {
+      legacyView = create(createElement(LegacyPanel as never, { view: 'page', useRemoteAccess: () => true }))
+      failView = create(createElement(FailPanel as never, { view: 'page', useRemoteAccess: () => true }))
+    })
+    assert.deepEqual(legacyCalls, [[{}], []])
+    assert.ok(legacyView!.root.findByProps({ 'data-atlas-panel': 'bundles' }))
+    assert.equal(failCalls, 1)
+    assert.match(JSON.stringify(failView!.toJSON()), /inventoryFailed/)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (legacyView !== undefined) act(() => legacyView.unmount())
+    if (failView !== undefined) act(() => failView.unmount())
     for (const dispose of effects.reverse()) dispose()
   }
 })
