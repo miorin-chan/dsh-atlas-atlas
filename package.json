@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-atlas-atlas",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "MIT",
   "description": "Install and manage Modular Improvement Plan bundles from one page.",
   "type": "module",
@@ -87,7 +87,7 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@miorin/dsh-atlas-profile": "link:../dsh-atlas-profile"
+    "@miorin/dsh-atlas-profile": "0.1.1"
   },
   "repository": {
     "type": "git",
