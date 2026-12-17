@@ -130,7 +130,12 @@ test('reports row conflict when enabling Visual while a standalone member is ena
 test('keeps standalone Continuity members untouched until their bundle selections are off', async () => {
   const continuity = ATLAS_BUNDLES.continuity
   const rows = [{ rowId: 'dsh-vcs-panel' }, { rowId: 'dsh-sideby-note' }, { rowId: 'dsh-resonance' }]
-  const standalone = rows.map(row => newBundle(`@miorin/${row.rowId}`, { enabled: true, rows: [row] }))
+  const standalone = [
+    newBundle('@miorin/dsh-repo-atelier', { enabled: true, rows: [rows[0]] }),
+    newBundle('@miorin/dsh-vcs-panel', { enabled: true, rows: [rows[0]] }),
+    newBundle('@miorin/dsh-sideby-note', { enabled: true, rows: [rows[1]] }),
+    newBundle('@miorin/dsh-resonance', { enabled: true, rows: [rows[2]] }),
+  ]
   const { manager, profile, writes } = fixture([newBundle(continuity, { rows }), ...standalone])
   for (const member of standalone) {
     assert.deepEqual(await setAtlasEnabled(manager, 'continuity', true, ignoreProgress), { kind: 'continuityConflict' })
