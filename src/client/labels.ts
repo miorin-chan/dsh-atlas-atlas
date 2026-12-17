@@ -99,7 +99,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     runtime: '运行时模块化改良计划',
     continuity: '脉络模块化改良计划',
     visual: '外观模块化改良计划',
-    continuityConflict: '请先在插件页停用单独启用的「版本管理」「边记部」或「共鸣模式」包，再回来开启「脉络」。',
+    continuityConflict: '请先在插件页停用单独启用的「版本工作台」「边记部」或「共鸣模式」包，再回来开启「脉络」。',
     readDenied: '无权查看模块化改良计划成员包。',
     writeDenied: '此处无法更改该包。',
     loading: '正在加载包列表…',

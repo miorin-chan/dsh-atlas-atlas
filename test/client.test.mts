@@ -205,6 +205,7 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
     assert.equal(existsSync(new URL(`../${meta.detail}`, import.meta.url)), true, meta.detail)
     if (language === 'zh') {
       assert.equal(meta.title, '模块模块化改良计划')
+      assert.match(localized.continuityConflict, /「版本工作台」「边记部」或「共鸣模式」/u)
       continue
     }
     if (language === 'en') assert.equal(meta.title, 'Atlas Modular Improvement Plan')
