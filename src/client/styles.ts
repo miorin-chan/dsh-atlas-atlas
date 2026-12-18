@@ -126,6 +126,20 @@ export const CSS = `
   font-variant-numeric: tabular-nums;
 }
 .dsh-atlas-search-status:not(:empty) { margin-top: 6px; }
+.dsh-atlas-mark, [data-atlas-settings-body] ::highlight(dsh-atlas-match) {
+  background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-atlas-mark { border-radius: 3px; }
+.dsh-atlas-match-reason {
+  margin: 3px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.dsh-atlas-manager-label > .dsh-atlas-match-reason { flex-basis: 100%; margin: 0; }
 .dsh-atlas-search-preview {
   list-style: none;
   padding: 0;

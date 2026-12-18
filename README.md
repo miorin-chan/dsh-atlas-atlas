@@ -7,6 +7,8 @@ and runtime bundles—and any other installed `dsh.aggregate` bundles—from one
 In DeepSeek Harness Web or Desktop, open **Plugins → Add plugin** and enter `@miorin/dsh-atlas-atlas`.
 Once enabled, open **Plugins → Modules** to toggle bundles and expand sub-plugin settings inline.
 Search by name, feature or package. For example, `git diff` finds **Repo Atelier**.
+Matching words are highlighted in names and descriptions.
+A note identifies any alias or translation that explains a match.
 Use spaces to combine keywords and press **Esc** in the search box to restore the full list.
 Open a member bundle’s details from its row and use Back to return to **Modules**.
 The same controls remain available under **Plugins → Installed** on the manager’s detail page.

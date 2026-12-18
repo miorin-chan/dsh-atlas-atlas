@@ -47,13 +47,25 @@ const featureTerms = new Map<string, string>([
   ['@miorin/dsh-acp-agents', '外部智能体 子代理 外部代理 多轮会话'],
 ])
 
-function values(text: string | Readonly<Record<string, string>> | undefined): string[] {
-  return typeof text === 'string' ? [text] : Object.values(text ?? {})
-}
-
 function normalize(text: string): string {
   return text.normalize('NFKD').toLowerCase().replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC')
     .replace(/[\s_-]+/gu, '').replaceAll('侧边栏', '侧栏')
+}
+
+type SourceKind = 'title' | 'description' | 'alias' | 'identifier'
+type Source = { kind: SourceKind; language?: string; text: string; key: string }
+export type Match = { sources: readonly Source[]; terms: readonly string[] }
+export type MemberHit = Match & { row: SearchMember }
+type GroupHit = { heading: Match; members: MemberHit[] }
+
+function fields(kind: SourceKind, value?: string | Readonly<Record<string, string>>): Source[] {
+  if (!value) return []
+  if (typeof value === 'string') return [{ kind, text: value, key: normalize(value) }]
+  return Object.entries(value).map(([language, text]) => ({ kind, language, text, key: normalize(text) }))
+}
+
+function combine(sources: readonly Source[]): string {
+  return sources.map(source => source.key).join('\0')
 }
 
 function bundleMembers(bundle: BundleInfo): BundleRow[] {
@@ -61,51 +73,128 @@ function bundleMembers(bundle: BundleInfo): BundleRow[] {
 }
 
 export function indexBundle(
-  name: string, titles: readonly string[], bundle?: BundleInfo, offline: readonly SearchMember[] = [],
+  name: string, titles: Readonly<Record<string, string>>, bundle?: BundleInfo, offline: readonly SearchMember[] = [],
 ) {
   const members = bundle?.installed || bundle?.rows.length ? bundleMembers(bundle) : offline
+  const names = [...fields('title', titles), ...fields('title', bundle?.meta?.title), ...fields('identifier', name)]
+  const descriptions = [...fields('description', bundle?.meta?.description), ...fields('description', bundle?.description)]
   return {
     name,
-    title: normalize([name, ...titles, ...values(bundle?.meta?.title)].join('\0')),
-    description: normalize([...values(bundle?.meta?.description), bundle?.description].join('\0')),
-    members: members.map(row => ({
-      row,
-      text: normalize([
-        row.moduleName, row.rowId, ...values(row.meta?.title), ...values(row.meta?.description),
-        featureTerms.get(row.moduleName)?.replaceAll(' ', '\0'),
-      ].join('\0')),
-    })),
+    title: combine(names), description: combine(descriptions), sources: [...names, ...descriptions],
+    members: members.map(row => {
+      const sources = [
+        ...fields('title', row.meta?.title), ...fields('description', row.meta?.description),
+        ...(featureTerms.get(row.moduleName)?.split(' ').flatMap(alias => fields('alias', alias)) ?? []),
+        ...fields('identifier', row.moduleName), ...fields('identifier', row.rowId),
+      ]
+      return { row, sources, text: combine(sources) }
+    }),
   }
 }
 
 // Chinese search phrases often join words separated in the description, e.g. 自动…置顶.
 // Require each part to contain at least two characters and bound the work on pasted text.
-function matches(text: string, term: string): boolean {
-  if (text.includes(term)) return true
-  if (!/^\p{Script=Han}{4,20}$/u.test(term)) return false
-  const ends = new Set([0])
-  for (const start of ends) {
+function matchParts(text: string, term: string): string[] | undefined {
+  if (text.includes(term)) return [term]
+  if (!/^\p{Script=Han}{4,20}$/u.test(term)) return
+  const ends = new Map<number, string[]>([[0, []]])
+  for (const [start, previous] of ends) {
     for (let end = start + 2; end <= term.length; end++) {
-      if (!text.includes(term.slice(start, end))) break
-      if (end === term.length) return true
-      ends.add(end)
+      const part = term.slice(start, end)
+      if (!text.includes(part)) break
+      if (end === term.length) return [...previous, part]
+      if (!ends.has(end)) ends.set(end, [...previous, part])
     }
   }
-  return false
 }
 
 export function searchBundles(index: readonly ReturnType<typeof indexBundle>[], query: string) {
-  const terms = query.trim().split(/\s+/u).map(normalize).filter(Boolean)
+  const terms = [...new Set(query.trim().split(/\s+/u).map(normalize).filter(Boolean))]
   if (!terms.length) return undefined
-  const results = new Map<string, readonly SearchMember[]>()
+  const results = new Map<string, GroupHit>()
   for (const group of index) {
-    const memberTerms = terms.filter(term => !matches(group.title, term))
+    const memberTerms = terms.filter(term => !matchParts(group.title, term))
     // A bundle name can qualify a search. Never pool descriptions of unrelated siblings.
     const required = memberTerms.length ? memberTerms : terms
-    const hits = group.members.filter(member => required.every(term => matches(member.text, term)))
-    if (hits.length || !memberTerms.length || group.description.includes(memberTerms.join(''))) {
-      results.set(group.name, hits.map(hit => hit.row))
+    const members = group.members.filter(member => required.every(term => matchParts(member.text, term)))
+      .map(({ row, sources }) => ({ row, sources, terms: required }))
+    if (members.length || !memberTerms.length || group.description.includes(memberTerms.join(''))) {
+      const headingTerms = members.length ? terms.filter(term => !memberTerms.includes(term)) : terms
+      results.set(group.name, { heading: { sources: group.sources, terms: headingTerms }, members })
     }
   }
   return results
+}
+
+export type TextRange = { start: number; end: number }
+
+// Map normalized offsets back to the original UTF-16 text used by React and DOM Range.
+function ranges(text: string, parts: ReadonlySet<string>): TextRange[] {
+  const key = normalize(text)
+  const positions: TextRange[] = []
+  for (const part of parts) {
+    for (let i = key.indexOf(part); i >= 0; i = key.indexOf(part, i + 1)) {
+      positions.push({ start: i, end: i + part.length })
+    }
+  }
+  if (!positions.length) return []
+  const offsets: TextRange[] = []
+  for (const { 0: char, index } of text.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    for (let i = normalize(char).length; i > 0; i--) offsets.push({ start: index, end: index + char.length })
+  }
+  // Normalization also contracts 侧边栏 after stripping whitespace and separators.
+  if (offsets.length > key.length && text.includes('边')) {
+    const expanded = offsets.map(({ start }) => text[start]).join('')
+    for (const { index } of [...expanded.matchAll(/侧边栏/g)].reverse()) offsets.splice(index + 1, 1)
+  }
+  const merged: TextRange[] = []
+  for (const position of positions.sort((a, b) => a.start - b.start)) {
+    const start = offsets[position.start]?.start
+    const end = offsets[position.end - 1]?.end
+    if (start === undefined || end === undefined) continue
+    const last = merged.at(-1)
+    if (last && last.end >= start) last.end = Math.max(last.end, end)
+    else merged.push({ start, end })
+  }
+  return merged
+}
+
+export type MatchReason = Pick<Source, 'kind' | 'language' | 'text'> & { ranges: TextRange[] }
+
+// Prefer visible text. Show one piece of evidence per remaining term, so a word shared by
+// several translations doesn't produce a list of near-identical explanations.
+export function describeMatch({ sources, terms }: Match, title: string, description = '') {
+  const visible = `${normalize(title)}\0${normalize(description)}`
+  const parts = new Set<string>()
+  const indexed = combine(sources)
+  const evidence = new Map<Source, Set<string>>()
+  for (const term of terms) {
+    const local = matchParts(visible, term)
+    for (const part of local ?? []) parts.add(part)
+    if (local?.length === 1) continue
+    for (const part of matchParts(indexed, term) ?? []) {
+      if (visible.includes(part)) {
+        parts.add(part)
+        continue
+      }
+      const candidates = sources.filter(source => source.key.includes(part))
+      const source = candidates.find(source => source.key === part)
+        ?? candidates.find(source => source.language === 'en') ?? candidates[0]
+      if (!source) continue
+      if (!evidence.has(source)) evidence.set(source, new Set())
+      evidence.get(source)!.add(part)
+    }
+  }
+  const reasons: MatchReason[] = []
+  for (const [{ kind, language, text }, words] of evidence) {
+    const spans = ranges(text, words)
+    // Trim long translations around the evidence, without cutting through surrogate pairs.
+    const start = spans[0]?.start ?? 0
+    const end = spans.at(-1)?.end ?? text.length
+    const before = Array.from(text.slice(0, start)), after = Array.from(text.slice(end))
+    const excerpt = (before.length > 28 ? '…' : '') + before.slice(-28).join('') + text.slice(start, end)
+      + after.slice(0, 36).join('') + (after.length > 36 ? '…' : '')
+    reasons.push({ kind, language, text: excerpt, ranges: ranges(excerpt, words) })
+  }
+  return { title: ranges(title, parts), description: ranges(description, parts), reasons }
 }

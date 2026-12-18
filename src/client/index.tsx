@@ -49,6 +49,8 @@ import {
   type Progress,
 } from '../lib/atlas.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
+import { describeMatch } from '../lib/search.js'
+import { marked, MatchReasons, useReasonLabel } from './match-highlights.js'
 import { MemberFilter, MemberPreview, MemberSearch, useMemberSearch } from './member-search.js'
 import { registerPluginTab } from './plugin-tab.js'
 import { ATLAS_ICONS } from './published-icons.js'
@@ -488,6 +490,7 @@ export function apply(ctx: ClientContext): void {
     } = useSyncExternalStore(subscribe, () => snapshot)
     const listId = useId()
     const search = useMemberSearch(canList ? inventory : undefined, discovered)
+    const reasonLabel = useReasonLabel(ctx.locale.getSnapshot().active, t)
 
     const otherAggregates = discovered.filter(item => !OFFICIAL_ATLAS_SET.has(item.packageName))
     const trackedPackages = [
@@ -573,7 +576,7 @@ export function apply(ctx: ClientContext): void {
 
     const openBundle = openPackage ?? ((packageName: string) => { getPluginNavigation()?.openBundle(packageName) })
     const expandablePackages = trackedPackages.filter(name => search.visible(name) && (
-      search.results?.get(name)?.length || (renderFactorySlot && settingsByPackage.has(name)
+      search.results?.get(name)?.members.length || (renderFactorySlot && settingsByPackage.has(name)
         && inventory.some(bundle => bundle.name === name && bundle.enabled))
     ))
     const expanded = (name: string) => search.results ? search.expanded(name) : Boolean(expandedBundles[name])
@@ -612,12 +615,12 @@ export function apply(ctx: ClientContext): void {
 
     const renderMembers = (name: string, bodyId: string, bundle: BundleInfo | undefined) => {
       const settings = bundle?.enabled && renderFactorySlot ? settingsByPackage.get(name) : undefined
-      const hits = search.results?.get(name) ?? []
+      const hits = search.results?.get(name)?.members ?? []
       return (
         <div id={bodyId} className="dsh-atlas-settings-body" data-atlas-settings-body={name}>
           {settings && renderFactorySlot ? (
             <>
-              <MemberFilter bodyId={bodyId} hits={hits} />
+              <MemberFilter bodyId={bodyId} hits={hits} label={reasonLabel} />
               {renderDynamicFactorySlot(renderFactorySlot, settings.factoryName, {
                 view: 'page',
                 canToggle: canToggleMembers,
@@ -627,7 +630,7 @@ export function apply(ctx: ClientContext): void {
           ) : (
             <>
               <p className="dsh-atlas-manager-status">{t(bundle?.enabled ? 'previewOnly' : 'previewDisabled')}</p>
-              <MemberPreview locale={ctx.locale} hits={hits} />
+              <MemberPreview locale={ctx.locale} hits={hits} label={reasonLabel} />
             </>
           )}
         </div>
@@ -642,8 +645,11 @@ export function apply(ctx: ClientContext): void {
       memberCount: string | number | undefined,
       settingsBodyId: string,
       canOpenBundle: boolean,
-    ) => (
-      <>
+    ) => {
+      const heading = search.results?.get(packageName)?.heading
+      const match = heading && describeMatch(heading, displayName)
+      const title = marked(displayName, match?.title)
+      return <>
         {canExpand ? (
           <button
             type="button"
@@ -654,17 +660,18 @@ export function apply(ctx: ClientContext): void {
             onClick={() => toggleExpanded(packageName)}
           >
             <ChevronArrow className="dsh-atlas-chevron" />
-            <span>{displayName}</span>
+            <span>{title}</span>
             {memberCount !== undefined && <span className="dsh-atlas-section-count">{memberCount}</span>}
           </button>
         ) : (
-          <span>{displayName}</span>
+          <span>{title}</span>
         )}
         {canOpenBundle && (
           <OpenDetailsButton packageName={packageName} displayName={displayName} openPackage={openBundle} />
         )}
+        {match && <MatchReasons reasons={match.reasons} label={reasonLabel} />}
       </>
-    )
+    }
 
     return (
       <div data-atlas-manager="">

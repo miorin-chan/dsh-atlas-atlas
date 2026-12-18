@@ -241,6 +241,7 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
   const openPackage = (name: string) => { opened.push(name) }
   let labels: Record<string, Record<string, string>>
   let language = 'zh'
+  const snapshots = { zh: { active: 'zh' }, en: { active: 'en' } }
   const localeListeners = new Set<() => void>()
   const originalFetch = globalThis.fetch
   globalThis.fetch = (async (url: unknown) => {
@@ -296,7 +297,7 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
       resolveText: (value: string | Record<string, string>) => typeof value === 'string' ? value : value[language],
       register: (_: string, strings: typeof labels) => { labels = strings; return () => {} },
       subscribe: (notify: () => void) => { localeListeners.add(notify); return () => localeListeners.delete(notify) },
-      getSnapshot: () => language,
+      getSnapshot: () => snapshots[language as keyof typeof snapshots],
     },
     slots: {
       inject: (_: string, register: () => () => void) => register(),
@@ -348,7 +349,10 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     assert.equal(input().props['aria-label'], labels.en.search)
     await search('Custom Aggregate')
     assert.equal(status(), 'Only bundles matched (1)')
+    const marks = () => view!.root.findAllByType('mark').map(node => node.children.join(''))
+    assert.deepEqual(marks(), ['Custom', 'Aggregate'])
     await search('north')
+    assert.deepEqual(marks(), ['north'])
     assert.equal(status(), 'Bundles 1 · Sub-plugins 1')
     assert.ok(view!.root.findAll(n => n.children.includes(labels.en.previewOnly)).length)
     assert.deepEqual(view!.root.findByProps({ className: 'dsh-atlas-section-count' }).children, ['1/2'])
@@ -361,6 +365,8 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     await search('撤回消息')
     const preview = () => view!.root.findByProps({ 'data-atlas-preview': '@miorin/dsh-session-rewind' })
     assert.deepEqual(preview().findByType('span').children, ['Left Unsaid'])
+    assert.ok(preview().findByProps({ className: 'dsh-atlas-match-reason' }).children.includes('Alias'))
+    assert.deepEqual(marks(), ['撤回消息'])
     assert.ok(view!.root.findAll(n => n.children.includes(labels.en.previewDisabled)).length)
     assert.equal(preview().findAllByProps({ role: 'switch' }).length, 0)
     await act(async () => {
@@ -369,6 +375,11 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     })
     assert.equal(input().props['aria-label'], labels.zh.search)
     assert.deepEqual(preview().findByType('span').children, ['君子未言'])
+    await search('Unsaid')
+    assert.deepEqual(marks(), ['Unsaid'])
+    assert.equal(preview().findByType('bdi').props.lang, 'en')
+    assert.match(preview().findByProps({ className: 'dsh-atlas-match-reason' }).children.join(''), /英语 · 名称/)
+    await search('撤回消息')
     await act(async () => input().props.onKeyDown({ key: 'Escape', nativeEvent: { isComposing: true } }))
     assert.equal(input().props.value, '撤回消息')
     await act(async () => input().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} }))
