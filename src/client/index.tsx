@@ -49,6 +49,7 @@ import {
   type Progress,
 } from '../lib/atlas.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
+import { MemberFilter, MemberPreview, MemberSearch, useMemberSearch } from './member-search.js'
 import { registerPluginTab } from './plugin-tab.js'
 import { ATLAS_ICONS } from './published-icons.js'
 import { CSS } from './styles.js'
@@ -486,6 +487,7 @@ export function apply(ctx: ClientContext): void {
       alignNotice,
     } = useSyncExternalStore(subscribe, () => snapshot)
     const listId = useId()
+    const search = useMemberSearch(canList ? inventory : undefined, discovered)
 
     const otherAggregates = discovered.filter(item => !OFFICIAL_ATLAS_SET.has(item.packageName))
     const trackedPackages = [
@@ -559,7 +561,9 @@ export function apply(ctx: ClientContext): void {
         if (plan !== undefined && plan.changes.length > 0) setAlignModalOpen(true)
       })
     }
+    const visibleAtlases = ATLASES.filter(atlas => search.visible(ATLAS_BUNDLES[atlas]))
     const discoveredRows = otherAggregates
+      .filter(item => search.visible(item.packageName))
       .map(item => ({
         discovered: item,
         bundle: inventory.find(bundle => bundle.name === item.packageName),
@@ -568,21 +572,18 @@ export function apply(ctx: ClientContext): void {
         entry.bundle !== undefined && entry.bundle.installed)
 
     const openBundle = openPackage ?? ((packageName: string) => { getPluginNavigation()?.openBundle(packageName) })
-    const expandablePackages = typeof renderFactorySlot === 'function'
-      ? [
-        ...ATLASES.map(atlas => {
-          const packageName = ATLAS_BUNDLES[atlas]
-          const bundle = inventory.find(item => item.name === packageName)
-          return bundle?.enabled === true && settingsByPackage.has(packageName) ? packageName : undefined
-        }),
-        ...discoveredRows.map(item =>
-          item.bundle.enabled && settingsByPackage.has(item.bundle.name) ? item.bundle.name : undefined,
-        ),
-      ].filter((pkg): pkg is string => pkg !== undefined)
-      : []
-    const allExpanded = expandablePackages.length > 0 && expandablePackages.every(pkg => Boolean(expandedBundles[pkg]))
+    const expandablePackages = trackedPackages.filter(name => search.visible(name) && (
+      search.results?.get(name)?.length || (renderFactorySlot && settingsByPackage.has(name)
+        && inventory.some(bundle => bundle.name === name && bundle.enabled))
+    ))
+    const expanded = (name: string) => search.results ? search.expanded(name) : Boolean(expandedBundles[name])
+    const allExpanded = expandablePackages.length > 0 && expandablePackages.every(expanded)
 
     const toggleExpanded = (packageName: string) => {
+      if (search.results) {
+        search.setExpanded([packageName], !expanded(packageName))
+        return
+      }
       setExpandCommand(undefined)
       setExpandedBundles(prev => {
         const next = { ...prev }
@@ -594,6 +595,10 @@ export function apply(ctx: ClientContext): void {
 
     const toggleExpandAll = () => {
       if (expandablePackages.length === 0) return
+      if (search.results) {
+        search.setExpanded(expandablePackages, !allExpanded)
+        return
+      }
       const nextAction = allExpanded ? 'collapse' : 'expand'
       setExpandCommand(prev => ({ action: nextAction, seq: (prev?.seq ?? 0) + 1 }))
       if (nextAction === 'collapse') {
@@ -605,14 +610,28 @@ export function apply(ctx: ClientContext): void {
       setExpandedBundles(nextExpanded)
     }
 
-    const countBundleMembers = (bundle: BundleInfo | undefined, fallbackCount?: number): number | undefined => {
-      if (bundle !== undefined) {
-        const count = bundle.rows.filter(
-          row => row.moduleName !== bundle.name && !row.moduleName.startsWith(`${bundle.name}/`),
-        ).length
-        if (count > 0) return count
-      }
-      return fallbackCount
+    const renderMembers = (name: string, bodyId: string, bundle: BundleInfo | undefined) => {
+      const settings = bundle?.enabled && renderFactorySlot ? settingsByPackage.get(name) : undefined
+      const hits = search.results?.get(name) ?? []
+      return (
+        <div id={bodyId} className="dsh-atlas-settings-body" data-atlas-settings-body={name}>
+          {settings && renderFactorySlot ? (
+            <>
+              <MemberFilter bodyId={bodyId} hits={hits} />
+              {renderDynamicFactorySlot(renderFactorySlot, settings.factoryName, {
+                view: 'page',
+                canToggle: canToggleMembers,
+                ...(!search.results && expandCommand !== undefined ? { expandCommand } : {}),
+              })}
+            </>
+          ) : (
+            <>
+              <p className="dsh-atlas-manager-status">{t(bundle?.enabled ? 'previewOnly' : 'previewDisabled')}</p>
+              <MemberPreview locale={ctx.locale} hits={hits} />
+            </>
+          )}
+        </div>
+      )
     }
 
     const renderBundleHeading = (
@@ -620,7 +639,7 @@ export function apply(ctx: ClientContext): void {
       displayName: string,
       canExpand: boolean,
       isExpanded: boolean,
-      memberCount: number | undefined,
+      memberCount: string | number | undefined,
       settingsBodyId: string,
       canOpenBundle: boolean,
     ) => (
@@ -636,7 +655,7 @@ export function apply(ctx: ClientContext): void {
           >
             <ChevronArrow className="dsh-atlas-chevron" />
             <span>{displayName}</span>
-            {typeof memberCount === 'number' && <span className="dsh-atlas-section-count">{memberCount}</span>}
+            {memberCount !== undefined && <span className="dsh-atlas-section-count">{memberCount}</span>}
           </button>
         ) : (
           <span>{displayName}</span>
@@ -749,8 +768,9 @@ export function apply(ctx: ClientContext): void {
           </div>
         </div>
 
+        <MemberSearch search={search} t={t} />
         <ul className="dsh-atlas-manager-list" data-atlas-panel="bundles" aria-labelledby={listId}>
-          {ATLASES.map(atlas => {
+          {visibleAtlases.map(atlas => {
             const packageName = ATLAS_BUNDLES[atlas]
             const bundle = inventory.find(item => item.name === packageName)
             const enabled = bundle?.enabled ?? false
@@ -764,15 +784,12 @@ export function apply(ctx: ClientContext): void {
               : enabled ? 'enabled' : notInstalled ? 'notInstalled' : 'disabled')
             const statusId = `${listId}-${atlas}`
             const canOpenBundle = !notInstalled && canNavigate
-            const settingsEntry = enabled && typeof renderFactorySlot === 'function'
-              ? settingsByPackage.get(packageName)
-              : undefined
-            const canExpand = settingsEntry !== undefined
-            const isExpanded = canExpand && Boolean(expandedBundles[packageName])
+            const canExpand = expandablePackages.includes(packageName)
+            const isExpanded = canExpand && expanded(packageName)
             const settingsBodyId = `${statusId}-settings`
-            const memberCount = countBundleMembers(bundle, settingsEntry?.count)
+            const memberCount = search.count(packageName, settingsByPackage.get(packageName)?.count)
             const onIconPress = canExpand ? () => toggleExpanded(packageName) : undefined
-            const routineStatus = status === 'enabled' || status === 'disabled'
+            const routineStatus = status === 'enabled' || (status === 'disabled' && !search.results)
             return (
               <li
                 key={atlas}
@@ -843,15 +860,7 @@ export function apply(ctx: ClientContext): void {
                     />
                   </div>
                 </div>
-                {isExpanded && (
-                  <div id={settingsBodyId} className="dsh-atlas-settings-body" data-atlas-settings-body={packageName}>
-                    {renderDynamicFactorySlot(renderFactorySlot!, settingsEntry.factoryName, {
-                      view: 'page',
-                      canToggle: canToggleMembers,
-                      ...(expandCommand !== undefined ? { expandCommand } : {}),
-                    })}
-                  </div>
-                )}
+                {isExpanded && renderMembers(packageName, settingsBodyId, bundle)}
               </li>
             )
           })}
@@ -864,13 +873,10 @@ export function apply(ctx: ClientContext): void {
               {discoveredRows.map(({ discovered: item, bundle }, index) => {
                 const displayName = bundle.meta?.title ? ctx.locale.resolveText(bundle.meta.title) : bundle.name
                 const canOpenBundle = bundle.installed && canNavigate
-                const settingsEntry = bundle.enabled && typeof renderFactorySlot === 'function'
-                  ? settingsByPackage.get(bundle.name)
-                  : undefined
-                const canExpand = settingsEntry !== undefined
-                const isExpanded = canExpand && Boolean(expandedBundles[bundle.name])
+                const canExpand = expandablePackages.includes(bundle.name)
+                const isExpanded = canExpand && expanded(bundle.name)
                 const settingsBodyId = `${listId}-discovered-${index}-settings`
-                const memberCount = countBundleMembers(bundle, item.memberCount)
+                const memberCount = search.count(bundle.name, item.memberCount)
                 const onIconPress = canExpand ? () => toggleExpanded(bundle.name) : undefined
                 return (
                   <li
@@ -902,15 +908,7 @@ export function apply(ctx: ClientContext): void {
                       </div>
                       <div className="dsh-atlas-manager-control" />
                     </div>
-                    {isExpanded && (
-                      <div id={settingsBodyId} className="dsh-atlas-settings-body" data-atlas-settings-body={bundle.name}>
-                        {renderDynamicFactorySlot(renderFactorySlot!, settingsEntry.factoryName, {
-                          view: 'page',
-                          canToggle: canToggleMembers,
-                          ...(expandCommand !== undefined ? { expandCommand } : {}),
-                        })}
-                      </div>
-                    )}
+                    {isExpanded && renderMembers(bundle.name, settingsBodyId, bundle)}
                   </li>
                 )
               })}

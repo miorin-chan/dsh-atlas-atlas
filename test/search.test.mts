@@ -43,10 +43,17 @@ test('covers each official bundle offline, including nonliteral feature names, w
   const index = (Object.keys(ATLAS_BUNDLES) as Atlas[]).map(atlas => indexBundle(
     ATLAS_BUNDLES[atlas], Object.values(LABELS).map(locale => locale[atlas]), undefined, MEMBER_CATALOG[atlas],
   ))
-  for (const { name, members } of index) {
+  for (const group of index) {
+    const { name, members } = group
     assert.ok(members.length > 0, name)
     for (const { row } of members) {
       assert.ok(searchBundles(index, row.moduleName)?.get(name)?.includes(row), row.moduleName)
+      for (const field of [row.meta?.title, row.meta?.description]) {
+        assert.ok(field, row.moduleName)
+        for (const text of typeof field === 'string' ? [field] : Object.values(field)) {
+          assert.ok(searchBundles([group], text)?.get(name)?.includes(row), `${row.moduleName} · ${text}`)
+        }
+      }
     }
   }
   for (const [query, id] of [

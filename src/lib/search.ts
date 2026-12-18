@@ -5,8 +5,9 @@ export type SearchMember = Pick<BundleRow, 'moduleName' | 'meta'> & { readonly r
 
 // Alternate ways to describe an action when the plugin has a figurative title or uses a different term.
 const featureTerms = new Map<string, string>([
-  ['@miorin/dsh-workspace-switcher', '搜索会话 切换项目 查找对话 最近会话 Mod+K Mod+Shift+K Ctrl+Tab'],
+  ['@miorin/dsh-workspace-switcher', '搜索会话 切换项目 查找对话 最近会话 搜索旧标题 Mod+K Mod+Shift+K Ctrl+Tab'],
   ['@miorin/dsh-preview-file-navigation', '文件管理器 文件树 打开文件 查找文件 file explorer'],
+  ['@miorin/dsh-workspace-title-badge', '工作区徽标 工作区标记 标题栏 项目名'],
   ['@miorin/dsh-workspace-default-preset', '默认模式 默认智能体'],
   ['@miorin/dsh-next-actions', '后续操作 推荐问题 快捷回复 follow-up'],
   ['@miorin/dsh-session-caesura', '私人笔记 会话备注 结束语 总结 closing notes'],
@@ -19,6 +20,7 @@ const featureTerms = new Map<string, string>([
   ['@miorin/dsh-auto-pin-session', '自动置顶 新建会话 新对话 auto pin new chat'],
   ['@miorin/dsh-session-list-toggle', '列表筛选 折叠 未读消息 待办'],
   ['@miorin/dsh-session-draft', '草稿标记 未发消息'],
+  ['@miorin/dsh-session-workspace-label', '会话列表 工作区名称 时间戳'],
   ['@miorin/dsh-watched-sessions', '收藏会话 固定会话 关注会话 favorites bookmarks'],
   ['@miorin/dsh-background-jobs-sidebar', '后台进程 后台命令 background tasks'],
   ['@miorin/dsh-collapsed-sidebar-status', '折叠侧栏 收起侧栏 数量 角标'],
@@ -33,8 +35,10 @@ const featureTerms = new Map<string, string>([
   ['@miorin/dsh-peak-clock', '峰谷时间 优惠时段 降价 折扣 价格 pricing off-peak'],
   ['@miorin/dsh-hide-signed-in-card', '账户卡片 用户信息 隐藏账号'],
   ['@miorin/dsh-quiet-context-menu', '右键复制 禁用右键 弹出菜单'],
+  ['@miorin/dsh-plugin-panel-toggle', '打开插件页 插件热键 Ctrl+Shift+, Cmd+Shift+,'],
   ['@miorin/dsh-plugin-entry', '默认页签 默认标签页 插件首页 default tab'],
   ['@miorin/dsh-plugin-tab-order', '拖拽 页签顺序 标签页排序 reorder tabs'],
+  ['@miorin/dsh-plugin-search', '查找子插件 搜索插件 筛选插件 插件检索'],
   ['@miorin/dsh-local-plugin-reload', '重新加载 本地链接 重装插件 reinstall'],
   ['@miorin/dsh-plugin-security-audit', '安全检查 更新风险 security review'],
   ['@miorin/dsh-swipe-back', '右滑返回 返回手势'],
@@ -52,7 +56,7 @@ function normalize(text: string): string {
     .replace(/[\s_-]+/gu, '').replaceAll('侧边栏', '侧栏')
 }
 
-export function bundleMembers(bundle: BundleInfo): BundleRow[] {
+function bundleMembers(bundle: BundleInfo): BundleRow[] {
   return bundle.rows.filter(row => row.moduleName !== bundle.name && !row.moduleName.startsWith(`${bundle.name}/`))
 }
 

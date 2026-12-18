@@ -98,6 +98,48 @@ export const CSS = `
   gap: 8px;
   flex-wrap: wrap;
 }
+.dsh-atlas-search {
+  margin: 12px 0 4px;
+  min-width: 0;
+}
+.dsh-atlas-search-field {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.dsh-atlas-search-field input {
+  padding-inline-end: 26px;
+}
+.dsh-atlas-search-field input::-webkit-search-cancel-button { display: none; }
+.dsh-atlas-search-field .dsh-atlas-search-clear {
+  position: absolute;
+  inset-inline-end: 2px;
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-atlas-search-status {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.dsh-atlas-search-status:not(:empty) { margin-top: 6px; }
+.dsh-atlas-search-preview {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dsh-atlas-search-preview li {
+  padding: 6px 0;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 19px;
+}
+.dsh-atlas-search-preview li + li { border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.dsh-atlas-search-preview li > span { font-weight: 500; }
 .dsh-atlas-align-modal-body {
   display: grid;
   gap: 12px;
@@ -245,6 +287,8 @@ export const CSS = `
 .dsh-atlas-section-count {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
   height: 18px;
   padding: 0 6px;
   border-radius: 999px;

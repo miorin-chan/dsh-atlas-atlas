@@ -60,8 +60,11 @@ const testPrimitivesStub = {
   }, icon as never, children as never),
   IconChevronRightOutlineRegular: (props: Record<string, unknown>) => createElement('svg', props),
   IconChevronsUpDownOutlineMedium: (props: Record<string, unknown>) => createElement('svg', props),
+  IconCloseOutlineRegular: (props: Record<string, unknown>) => createElement('svg', props),
   IconRightUpOutlineRegular: (props: Record<string, unknown>) => createElement('svg', props),
+  IconSearchOutlineRegular: (props: Record<string, unknown>) => createElement('svg', props),
   IconTrashOutlineRegular: (props: Record<string, unknown>) => createElement('svg', props),
+  Input: ({ icon, ...props }: Record<string, unknown>) => createElement('input', { 'data-primitive-input': '', ...props }),
   Modal: ({
     open,
     onClose,
@@ -277,7 +280,7 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
                 enabled: true,
                 meta: { title: 'Custom Aggregate' },
                 rows: [
-                  { rowId: 'm1', moduleName: '@local/member-a' },
+                  { rowId: 'm1', moduleName: '@local/member-a', meta: { title: 'Compass', description: 'Locate the north pole' } },
                   { rowId: 'm2', moduleName: '@local/member-b' },
                 ],
               },
@@ -288,8 +291,9 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
       $on: () => () => {},
     },
     locale: {
-      bind: () => (key: string, params?: { name: string }) => labels[language][key].replace('{name}', params?.name ?? ''),
-      resolveText: (value: unknown) => String(value),
+      bind: () => (key: string, params?: Record<string, string>) =>
+        labels[language][key].replace(/\{(\w+)\}/g, (_, param) => params?.[param] ?? ''),
+      resolveText: (value: string | Record<string, string>) => typeof value === 'string' ? value : value[language],
       register: (_: string, strings: typeof labels) => { labels = strings; return () => {} },
       subscribe: (notify: () => void) => { localeListeners.add(notify); return () => localeListeners.delete(notify) },
       getSnapshot: () => language,
@@ -313,6 +317,7 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     assert.deepEqual(view!.root.findByType('h2').children, ['模块模块化改良计划'])
     assert.ok(view!.root.findByProps({ className: 'dsh-atlas-manager-status' }).children.includes(labels!.zh.readDenied))
     assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 0)
+    assert.equal(view!.root.findAllByType('input').length, 0)
     assert.equal(view!.root.findAllByProps({ 'data-atlas-open': '@miorin/dsh-atlas-atlas' }).length, 0)
 
     await act(async () => {
@@ -337,7 +342,40 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     discoveredList.findByProps({ 'data-atlas-open': '@local/custom-bundle' }).props.onClick()
     assert.deepEqual(opened, ['@local/custom-bundle'])
 
-    assert.equal(view!.root.findAllByProps({ 'data-primitive-input': '' }).length, 0)
+    const input = () => view!.root.findByType('input')
+    const search = (value: string) => act(async () => input().props.onChange({ currentTarget: { value } }))
+    const status = () => view!.root.findByProps({ className: 'dsh-atlas-search-status' }).children.join('')
+    assert.equal(input().props['aria-label'], labels.en.search)
+    await search('Custom Aggregate')
+    assert.equal(status(), 'Only bundles matched (1)')
+    await search('north')
+    assert.equal(status(), 'Bundles 1 · Sub-plugins 1')
+    assert.ok(view!.root.findAll(n => n.children.includes(labels.en.previewOnly)).length)
+    assert.deepEqual(view!.root.findByProps({ className: 'dsh-atlas-section-count' }).children, ['1/2'])
+    assert.deepEqual(view!.root.findByProps({ 'data-atlas-preview': '@local/member-a' }).findByType('span').children, ['Compass'])
+    assert.equal(view!.root.findAllByProps({ 'data-atlas-preview': '@local/member-b' }).length, 0)
+    assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 0)
+    await search('no-such-plugin')
+    assert.equal(status(), labels.en.noResults)
+    assert.equal(view!.root.findAllByType('li').length, 0)
+    await search('撤回消息')
+    const preview = () => view!.root.findByProps({ 'data-atlas-preview': '@miorin/dsh-session-rewind' })
+    assert.deepEqual(preview().findByType('span').children, ['Left Unsaid'])
+    assert.ok(view!.root.findAll(n => n.children.includes(labels.en.previewDisabled)).length)
+    assert.equal(preview().findAllByProps({ role: 'switch' }).length, 0)
+    await act(async () => {
+      language = 'zh'
+      for (const notify of localeListeners) notify()
+    })
+    assert.equal(input().props['aria-label'], labels.zh.search)
+    assert.deepEqual(preview().findByType('span').children, ['君子未言'])
+    await act(async () => input().props.onKeyDown({ key: 'Escape', nativeEvent: { isComposing: true } }))
+    assert.equal(input().props.value, '撤回消息')
+    await act(async () => input().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} }))
+    assert.equal(input().props.value, '')
+    assert.equal(status(), '')
+    assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 8)
+    assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
     assert.equal(slots.has('plugins.detail.section'), false)
     assert.equal(slots.has('plugins.detail.badge'), false)
   } finally {
@@ -440,7 +478,8 @@ test('expands indented aggregate settings inline under bundle title subheadings 
                   { rowId: 'w4', moduleName: '@miorin/dsh-workspace-default-preset' },
                 ],
               },
-              { name: '@miorin/dsh-atlas-session', installed: true, availability: 'profile', enabled: false, removable: true, rows: [] },
+              { name: '@miorin/dsh-atlas-session', installed: true, availability: 'profile', enabled: false, removable: true,
+                rows: [{ rowId: 'bell', moduleName: '@local/bell', meta: { title: 'Bell', description: 'Play an alarm' } }] },
               {
                 name: '@local/custom-bundle',
                 installed: true,
@@ -534,6 +573,26 @@ test('expands indented aggregate settings inline under bundle title subheadings 
       { name: 'dsh-aggregate.config:@miorin/dsh-atlas-workspace', inputProps: { view: 'page', canToggle: true } },
       { name: 'dsh-aggregate.config:@miorin/dsh-atlas-visual', inputProps: { view: 'page', canToggle: true } },
     ])
+
+    const search = (value: string) => act(async () => view!.root.findByType('input').props.onChange({ currentTarget: { value } }))
+    const expanded = () => view!.root.findAll(n => typeof n.props['data-atlas-settings-body'] === 'string')
+      .map(n => n.props['data-atlas-settings-body'])
+    await search('alarm')
+    assert.deepEqual(expanded(), ['@miorin/dsh-atlas-session'])
+    assert.ok(view!.root.findByProps({ 'data-atlas-preview': '@local/bell' }))
+    assert.equal(view!.root.findAll(n => typeof n.props['data-rendered-factory'] === 'string').length, 0)
+    await search('member-a')
+    assert.deepEqual(expanded(), ['@local/custom-bundle'])
+    assert.equal(factoryCalls.at(-1)?.name, 'dsh-aggregate.config:@local/custom-bundle')
+    await act(async () => view!.root.findByProps({ 'data-atlas-expand-all': '' }).props.onClick())
+    assert.deepEqual(expanded(), [])
+    await search('BRAND')
+    assert.deepEqual(expanded(), ['@miorin/dsh-atlas-visual'])
+    assert.deepEqual(view!.root.findByProps({ className: 'dsh-atlas-section-count' }).children, ['1/2'])
+    await search('  ')
+    assert.deepEqual(expanded(), ['@miorin/dsh-atlas-workspace', '@miorin/dsh-atlas-visual'])
+    await act(async () => view!.root.find(node => node.type === 'button' && node.props['aria-label'] === 'clearSearch').props.onClick())
+    assert.equal(view!.root.findByType('input').props.value, '')
 
     const expandAllBtn = view!.root.findByProps({ 'data-atlas-expand-all': '' })
     assert.equal(expandAllBtn.props['aria-label'], 'expandAll')
@@ -650,7 +709,7 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
           rowId: 'watched-sessions',
           moduleName: '@miorin/dsh-watched-sessions',
           entryId: 'entry-watched',
-          meta: { title: { en: 'Watched Sessions', zh: '常驻会话' } },
+          meta: { title: { en: 'Watched Sessions', zh: '常驻会话' }, description: { en: 'Dock frequently used chats', zh: '常用会话拖到顶部' } },
         },
         {
           rowId: 'session-draft',
@@ -844,6 +903,18 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
     const listAtlasToggle = renderer!.root.findByProps({ 'data-atlas-settings-toggle': '@miorin/dsh-atlas-list' })
     assert.equal(listAtlasToggle.props['aria-expanded'], false)
     assert.equal(renderer!.root.findAllByProps({ 'data-atlas-settings-body': '@miorin/dsh-atlas-list' }).length, 0)
+
+    const search = (value: string) => act(async () => renderer!.root.findByType('input').props.onChange({ currentTarget: { value } }))
+    await search('常用 顶部')
+    const matchBody = renderer!.root.findByProps({ 'data-atlas-settings-body': '@miorin/dsh-atlas-list' })
+    const filter = matchBody.findAllByType('style').map(node => node.children.join('')).find(css => css.includes('[data-dsh-aggregate-row]:not('))
+    assert.match(filter!, /\[data-dsh-aggregate-row="watched-sessions"\]/)
+    assert.doesNotMatch(filter!, /session-draft|常用|顶部/)
+    await act(async () => matchBody.findByProps({ 'data-dsh-aggregate-member-toggle': '@miorin/dsh-watched-sessions' }).props.onClick())
+    assert.ok(matchBody.findByProps({ 'data-leaf-setting': '@miorin/dsh-watched-sessions' }))
+    assert.deepEqual(setPluginEnabledCalls, [])
+    await search('')
+    assert.equal(listAtlasToggle.props['aria-expanded'], false)
 
     await act(async () => {
       listAtlasToggle.props.onClick()
