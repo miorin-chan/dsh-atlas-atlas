@@ -10,4 +10,5 @@ coverage/
 # Compiled tooling
 /scripts/build.mjs
 /scripts/sync-atlas-icons.mjs
+/scripts/sync-atlas-search.mjs
 /scripts/sync-types.mjs

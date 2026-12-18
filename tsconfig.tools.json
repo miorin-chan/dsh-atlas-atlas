@@ -13,6 +13,7 @@
   "include": [
     "scripts/build.mts",
     "scripts/sync-atlas-icons.mts",
+    "scripts/sync-atlas-search.mts",
     "scripts/sync-types.mts"
   ]
 }

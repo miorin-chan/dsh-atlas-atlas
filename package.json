@@ -60,6 +60,7 @@
     "build": "npm run build:tools && node scripts/build.mjs",
     "prepare": "npm run build 1>&2",
     "sync:atlas-icons": "npm run build:tools && node scripts/sync-atlas-icons.mjs && node scripts/build.mjs",
+    "sync:atlas-search": "npm run build:tools && node scripts/sync-atlas-search.mjs && node scripts/build.mjs",
     "prepack": "npm run build 1>&2",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run build && npm run test:unit --",
