@@ -30,7 +30,7 @@ so `@miorin/dsh-atlas-atlas` stays free of third-party runtime dependencies.
 - [src/lib/discover-aggregates.ts](src/lib/discover-aggregates.ts) provides the zero-dependency read-only scan
   for installed `dsh.aggregate` bundles.
 - [src/lib/alignment.ts](src/lib/alignment.ts) provides zero-dependency DSH release-train version resolution,
-  explicit alignment plan generation for the eight official Atlas bundles, and sequential alignment execution.
+  explicit alignment plan generation for the nine official Atlas bundles, and sequential alignment execution.
 - Keep the plugin detail page short.
   Set `meta.title` and `meta.description` in `locale/*.json` for the DSH interface language.
   Use `meta.detail` in each locale (`docs/DETAIL.<lang>.md`) to select a short, packaged Markdown document when needed.
