@@ -18,6 +18,7 @@ export const ATLAS_BUNDLES = {
   plugin: '@miorin/dsh-atlas-plugin',
   mobile: '@miorin/dsh-atlas-mobile',
   runtime: '@miorin/dsh-atlas-runtime',
+  voice: '@miorin/dsh-atlas-voice',
 } as const
 
 export type Atlas = keyof typeof ATLAS_BUNDLES

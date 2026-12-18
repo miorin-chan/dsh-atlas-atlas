@@ -2,8 +2,8 @@
 
 [简体中文](README.zh.md)
 
-Manage the workspace, session, list, continuity, visual, plugin, mobile,
-and runtime bundles—and any other installed `dsh.aggregate` bundles—from one page.
+Manage the workspace, session, list, continuity, visual, plugin, mobile, runtime,
+and voice bundles—and any other installed `dsh.aggregate` bundles—from one page.
 In DeepSeek Harness Web or Desktop, open **Plugins → Add plugin** and enter `@miorin/dsh-atlas-atlas`.
 Once enabled, open **Plugins → Modules** to toggle bundles and expand sub-plugin settings inline.
 Search by name, feature or package. For example, `git diff` finds **Repo Atelier**.
@@ -41,7 +41,7 @@ in a developer profile.
 ## Screenshots
 
 The **Atlas Modular Improvement Plan** lists the official bundles in canonical order (captured
-before adding the eighth **Runtime** row, showing the first seven bundles with four enabled)
+before adding the **Runtime** and **Voice** rows, showing the first seven bundles with four enabled)
 and **Workspace Modular Improvement Plan** expanded to show its four member switches.
 The screenshots show the Chinese UI.
 

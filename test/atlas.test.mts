@@ -72,9 +72,10 @@ function fixture(others: Array<Record<string, unknown>> = []) {
 const ignoreProgress = () => {}
 
 test('installs and enables each missing Atlas from the npm registry and reuses it on the next enable', async () => {
-  assert.deepEqual(Object.keys(ATLAS_BUNDLES), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime'])
+  assert.deepEqual(Object.keys(ATLAS_BUNDLES), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime', 'voice'])
   assert.equal(ATLAS_BUNDLES.list, '@miorin/dsh-atlas-list')
   assert.equal(ATLAS_BUNDLES.runtime, '@miorin/dsh-atlas-runtime')
+  assert.equal(ATLAS_BUNDLES.voice, '@miorin/dsh-atlas-voice')
   const { manager, profile, writes } = fixture()
   const registryAtlases = Object.entries(ATLAS_BUNDLES) as Array<[keyof typeof ATLAS_BUNDLES, string]>
   for (const [atlas, name] of registryAtlases) {
@@ -95,10 +96,11 @@ test('installs and enables each missing Atlas from the npm registry and reuses i
   assert.ok(registryAtlases.every(([, name]) => profile.get(name)!.enabled))
 })
 
-test('toggles existing locally linked Continuity and Visual without changing sources', async () => {
+test('toggles existing locally linked Continuity, Visual, and Voice without changing sources', async () => {
   for (const [atlas, name, dir] of [
     ['continuity', '@miorin/dsh-atlas-continuity', 'dsh-atlas-continuity'],
     ['visual', '@miorin/dsh-atlas-visual', 'dsh-atlas-visual'],
+    ['voice', '@miorin/dsh-atlas-voice', 'dsh-atlas-voice'],
   ] as const) {
     const { manager, profile, writes } = fixture()
     assert.equal(ATLAS_BUNDLES[atlas], name)
@@ -124,6 +126,22 @@ test('reports row conflict when enabling Visual while a standalone member is ena
     row: 'dsh-claudelike-ui',
   })
   assert.equal(profile.get(visual)!.enabled, false)
+  assert.deepEqual(writes, [])
+})
+
+test('reports row conflict when enabling Voice while a standalone member is enabled', async () => {
+  const voice = ATLAS_BUNDLES.voice
+  const standalone = newBundle('@miorin/dsh-qwen3-asr', { enabled: true, rows: [{ rowId: 'qwen3-asr-1.7b' }] })
+  const { manager, profile, writes } = fixture([
+    newBundle(voice, { rows: [{ rowId: 'qwen3-asr-1.7b' }, { rowId: 'dsh-dictation-refine' }] }),
+    standalone,
+  ])
+  assert.deepEqual(await setAtlasEnabled(manager, 'voice', true, ignoreProgress), {
+    kind: 'conflict',
+    bundle: '@miorin/dsh-qwen3-asr',
+    row: 'qwen3-asr-1.7b',
+  })
+  assert.equal(profile.get(voice)!.enabled, false)
   assert.deepEqual(writes, [])
 })
 
@@ -416,6 +434,10 @@ test('builds alignment plan skipping uninstalled and local bundles, falling back
       'dist-tags': { 'dsh-0.2.3': '0.2.5' },
       versions: { '0.2.5': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
     },
+    '@miorin/dsh-atlas-voice': {
+      'dist-tags': { 'dsh-0.2.3': '0.3.0' },
+      versions: { '0.3.0': { engines: { dsh: '>=0.2.3-alpha.4 <0.2.4-0' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
+    },
     '@miorin/dsh-atlas-atlas': {
       'dist-tags': { 'dsh-0.2.3': '0.3.0' },
       versions: { '0.3.0': { engines: { dsh: '>=0.2.2-rc.5' }, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
@@ -497,8 +519,12 @@ test('builds alignment plan skipping uninstalled and local bundles, falling back
   assert.equal(skippedByPkg.get(ATLAS_BUNDLES.plugin)?.reason, 'non-registry-source')
   assert.equal(skippedByPkg.get(ATLAS_BUNDLES.mobile)?.reason, 'not-installed')
   assert.equal(skippedByPkg.get(ATLAS_BUNDLES.runtime)?.reason, 'not-installed')
+  assert.equal(skippedByPkg.get(ATLAS_BUNDLES.voice)?.reason, 'not-installed')
+  assert.deepEqual(plan.skipped.map(item => item.atlas), [
+    'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime', 'voice',
+  ])
   // Must NOT fetch npm for uninstalled, local-source, or git-source bundles.
-  assert.equal(fetchedUrls.some(url => url.includes('dsh-atlas-continuity') || url.includes('dsh-atlas-visual') || url.includes('dsh-atlas-plugin')), false)
+  assert.equal(fetchedUrls.some(url => url.includes('dsh-atlas-continuity') || url.includes('dsh-atlas-visual') || url.includes('dsh-atlas-plugin') || url.includes('dsh-atlas-voice')), false)
 
   // Self downgrade is explicitly classified as manual rather than queued for removeBundle.
   const selfDowngradePlan = await buildAlignmentPlan({
@@ -509,6 +535,17 @@ test('builds alignment plan skipping uninstalled and local bundles, falling back
   })
   assert.deepEqual(selfDowngradePlan.changes, [])
   assert.equal(selfDowngradePlan.skipped.find(item => item.packageName === PACKAGE)?.reason, 'self-downgrade-manual')
+
+  const voicePlan = await buildAlignmentPlan({
+    dshVersion: '0.2.3-alpha.4',
+    bundles: [
+      newBundle(ATLAS_BUNDLES.voice, { version: '0.2.0', enabled: true, update: 'registry', source: `${ATLAS_BUNDLES.voice}@0.2.0` }),
+      newBundle(PACKAGE, { version: '0.2.1', enabled: true, update: 'registry', source: `${PACKAGE}@0.2.1` }),
+    ] as never,
+    registries: ['https://registry.npmjs.org/'],
+    fetchImpl: fakeFetch,
+  })
+  assert.deepEqual(voicePlan.changes.map(item => item.atlas), ['voice', 'self'])
 })
 
 test('executes alignment upgrades and downgrades sequentially and restores on downgrade failure', async () => {

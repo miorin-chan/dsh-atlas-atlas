@@ -64,6 +64,7 @@ test('covers each official bundle offline, including nonliteral feature names, w
     ['未发送 铅笔', 'session-draft'], ['git diff', 'repo-atelier'], ['便签', 'sideby-note'],
     ['侧边栏快捷键', 'sidebar-shortcut-swap'], ['默认页签', 'plugin-entry'], ['顶部留白', 'ios-top-clearance'],
     ['tmux', 'byo-service-hosts'], ['会话列表视图 需关注', 'session-list-toggle'],
+    ['语音输入', 'qwen3-asr'], ['口述整理', 'dictation-refine'],
   ]) {
     const hits = [...searchBundles(index, query)!.values()].flatMap(group => group.members)
     assert.deepEqual(hits.map(hit => hit.row.moduleName), [`@miorin/dsh-${id}`], query)

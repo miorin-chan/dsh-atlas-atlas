@@ -193,6 +193,16 @@ test('registers Modules beside the existing detail panel, follows all eight loca
     pt: 'Plano de melhoria modular do ambiente de execução',
     ru: 'План модульного улучшения среды выполнения',
   }
+  const voiceTitles: Record<string, string> = {
+    en: 'Voice Modular Improvement Plan',
+    zh: '语音模块化改良计划',
+    ja: '音声のモジュール型改善計画',
+    de: 'Modularer Verbesserungsplan für Sprache',
+    es: 'Plan de mejora modular de voz',
+    fr: 'Plan d’amélioration modulaire de la voix',
+    pt: 'Plano de melhoria modular de voz',
+    ru: 'План модульного улучшения голосового ввода',
+  }
   assert.deepEqual(Object.keys(labels).sort(), Object.keys(listTitles).sort())
   for (const [language, localized] of Object.entries(labels)) {
     activeLanguage = language
@@ -201,6 +211,7 @@ test('registers Modules beside the existing detail panel, follows all eight loca
     assert.equal(localized.list, listTitles[language], language)
     assert.equal(localized.visual, visualTitles[language], language)
     assert.equal(localized.runtime, runtimeTitles[language], language)
+    assert.equal(localized.voice, voiceTitles[language], language)
     const visualLocaleUrl = new URL(`../../dsh-atlas-visual/locale/${language}.json`, import.meta.url)
     if (existsSync(visualLocaleUrl)) {
       const visualLocale = JSON.parse(readFileSync(visualLocaleUrl, 'utf8')) as { meta: { title: string } }
@@ -210,6 +221,11 @@ test('registers Modules beside the existing detail panel, follows all eight loca
     if (existsSync(runtimeLocaleUrl)) {
       const runtimeLocale = JSON.parse(readFileSync(runtimeLocaleUrl, 'utf8')) as { meta: { title: string } }
       assert.equal(runtimeLocale.meta.title, runtimeTitles[language], language)
+    }
+    const voiceLocaleUrl = new URL(`../../dsh-atlas-voice/locale/${language}.json`, import.meta.url)
+    if (existsSync(voiceLocaleUrl)) {
+      const voiceLocale = JSON.parse(readFileSync(voiceLocaleUrl, 'utf8')) as { meta: { title: string } }
+      assert.equal(voiceLocale.meta.title, voiceTitles[language], language)
     }
     const { meta } = JSON.parse(readFileSync(new URL(`../locale/${language}.json`, import.meta.url), 'utf8')) as {
       meta: { title: string; description: string; detail: string }
@@ -238,6 +254,9 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
   const effects: Array<() => void> = []
   const fetchUrls: string[] = []
   const opened: string[] = []
+  const writes: unknown[][] = []
+  let voiceInstalled = false
+  let voiceEnabled = false
   const openPackage = (name: string) => { opened.push(name) }
   let labels: Record<string, Record<string, string>>
   let language = 'zh'
@@ -260,6 +279,30 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
   }) as unknown as typeof fetch
 
   const slots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  const bundles = () => [
+    {
+      name: '@local/custom-bundle',
+      installed: true,
+      availability: 'profile',
+      enabled: true,
+      meta: { title: 'Custom Aggregate' },
+      rows: [
+        { rowId: 'm1', moduleName: '@local/member-a', meta: { title: 'Compass', description: 'Locate the north pole' } },
+        { rowId: 'm2', moduleName: '@local/member-b' },
+      ],
+    },
+    ...(voiceInstalled ? [{
+      name: '@miorin/dsh-atlas-voice',
+      installed: true,
+      availability: 'profile',
+      enabled: voiceEnabled,
+      removable: true,
+      rows: [
+        { rowId: 'qwen3-asr-1.7b', moduleName: '@miorin/dsh-qwen3-asr' },
+        { rowId: 'dsh-dictation-refine', moduleName: '@miorin/dsh-dictation-refine' },
+      ],
+    }] : []),
+  ]
   plugin.apply({
     effect(install: () => () => void) { effects.push(install()) },
     on: () => () => {},
@@ -273,20 +316,18 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
           assert.deepEqual(args[0], {})
           return {
             ok: true,
-            value: [
-              {
-                name: '@local/custom-bundle',
-                installed: true,
-                availability: 'profile',
-                enabled: true,
-                meta: { title: 'Custom Aggregate' },
-                rows: [
-                  { rowId: 'm1', moduleName: '@local/member-a', meta: { title: 'Compass', description: 'Locate the north pole' } },
-                  { rowId: 'm2', moduleName: '@local/member-b' },
-                ],
-              },
-            ],
+            value: bundles(),
           }
+        },
+        async installBundle(spec: string, options?: Record<string, unknown>) {
+          writes.push(['install', spec, options])
+          voiceInstalled = true
+          return { ok: true, value: { application: 'applied', changed: true } }
+        },
+        async setBundleEnabled(name: string, enabled: boolean) {
+          writes.push(['set', name, enabled])
+          if (name === '@miorin/dsh-atlas-voice') voiceEnabled = enabled
+          return { ok: true, value: { application: 'applied', changed: true } }
         },
       },
       $on: () => () => {},
@@ -333,7 +374,7 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
     const bundlesList = view!.root.findByProps({ 'data-atlas-panel': 'bundles' })
     const switches = bundlesList.findAllByProps({ role: 'switch' })
-    const themes = ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime']
+    const themes = ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime', 'voice']
     assert.deepEqual(switches.map(item => item.props['aria-label']), themes.map(theme => labels.en[theme]))
     assert.ok(switches.every(item => item.props.disabled === false))
 
@@ -385,8 +426,19 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
     await act(async () => input().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} }))
     assert.equal(input().props.value, '')
     assert.equal(status(), '')
-    assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 8)
+    assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 9)
     assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
+    const voiceSwitch = () => view!.root.findByProps({ 'data-atlas': 'voice' }).findByProps({ role: 'switch' })
+    assert.equal(voiceSwitch().props['aria-checked'], false)
+    await act(async () => {
+      voiceSwitch().props.onClick()
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    assert.equal(voiceSwitch().props['aria-checked'], true)
+    assert.deepEqual(writes, [
+      ['install', '@miorin/dsh-atlas-voice', { registry: 'https://registry.npmjs.org/', saveExact: true, enabled: false }],
+      ['set', '@miorin/dsh-atlas-voice', true],
+    ])
     assert.equal(slots.has('plugins.detail.section'), false)
     assert.equal(slots.has('plugins.detail.badge'), false)
   } finally {
