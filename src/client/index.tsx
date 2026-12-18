@@ -49,7 +49,7 @@ import {
   type Progress,
 } from '../lib/atlas.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
-import { describeMatch } from '../lib/search.js'
+import { describeMatch, type MemberStates } from '../lib/search.js'
 import { marked, MatchReasons, useReasonLabel } from './match-highlights.js'
 import { MemberFilter, MemberPreview, MemberSearch, useMemberSearch } from './member-search.js'
 import { registerPluginTab } from './plugin-tab.js'
@@ -235,6 +235,12 @@ export function apply(ctx: ClientContext): void {
     return () => { listeners.delete(listener) }
   }
 
+  async function readMemberStates(): Promise<MemberStates> {
+    const plugins = await manager.listPlugins()
+    if (!plugins.ok) throw new Error(plugins.error.code)
+    return new Map(plugins.value.map(plugin => [plugin.entryId, plugin.enabled]))
+  }
+
   async function refresh(): Promise<void> {
     const id = ++refreshId
     let inventory: Inventory = 'failed'
@@ -379,6 +385,15 @@ export function apply(ctx: ClientContext): void {
     return <p className="dsh-atlas-manager-status" data-atlas-status={kind} data-error={error ? '' : undefined}>{message}</p>
   }
 
+  function Diagnostic({ detail }: { detail?: string }) {
+    return detail ? (
+      <details className="dsh-atlas-manager-status dsh-atlas-manager-detail">
+        <summary>{t('details')}</summary>
+        <code>{detail}</code>
+      </details>
+    ) : null
+  }
+
   function BundleRowIcon({
     src,
     size,
@@ -468,6 +483,7 @@ export function apply(ctx: ClientContext): void {
 
   function AtlasPanel({ useRemoteAccess, renderFactorySlot, openPackage }: PanelProps) {
     const canList = useRemoteAccess('pluginManager/listBundles')
+    const canListPlugins = useRemoteAccess('pluginManager/listPlugins')
     const canToggle = useRemoteAccess('pluginManager/setBundleEnabled')
     const canToggleMembers = useRemoteAccess('pluginManager/setPluginEnabled')
     const canInstall = useRemoteAccess('pluginManager/installBundle')
@@ -489,7 +505,7 @@ export function apply(ctx: ClientContext): void {
       alignNotice,
     } = useSyncExternalStore(subscribe, () => snapshot)
     const listId = useId()
-    const search = useMemberSearch(canList ? inventory : undefined, discovered)
+    const search = useMemberSearch(canList ? inventory : undefined, discovered, canListPlugins ? readMemberStates : undefined)
     const reasonLabel = useReasonLabel(ctx.locale.getSnapshot().active, t)
 
     const otherAggregates = discovered.filter(item => !OFFICIAL_ATLAS_SET.has(item.packageName))
@@ -674,7 +690,7 @@ export function apply(ctx: ClientContext): void {
     }
 
     return (
-      <div data-atlas-manager="">
+      <div data-atlas-manager="" data-atlas-filtering={search.results ? '' : undefined}>
         <div className="dsh-atlas-manager-heading-row">
           <h4 className="dsh-atlas-manager-heading" id={listId}>{t('atlasBundles')}</h4>
           {expandablePackages.length > 0 && (
@@ -776,6 +792,22 @@ export function apply(ctx: ClientContext): void {
         </div>
 
         <MemberSearch search={search} t={t} />
+        {/* An installation can leave the current filter before enablement succeeds. */}
+        {search.results && ATLASES.map(atlas => {
+          if (search.visible(ATLAS_BUNDLES[atlas])) return null
+          const stage = activity?.atlas === atlas ? activity.stage : undefined
+          const notice = notices[atlas]?.notice
+          if (!stage && !notice) return null
+          return (
+            <div key={atlas} role="status" data-atlas-filtered-notice={atlas} className="dsh-atlas-manager-status">
+              <strong>{t(atlas)}</strong>
+              {stage ? ` · ${t(stage)}` : notice && <>
+                <NoticeLine notice={notice} />
+                <Diagnostic detail={'detail' in notice ? notice.detail : undefined} />
+              </>}
+            </div>
+          )
+        })}
         <ul className="dsh-atlas-manager-list" data-atlas-panel="bundles" aria-labelledby={listId}>
           {visibleAtlases.map(atlas => {
             const packageName = ATLAS_BUNDLES[atlas]
@@ -834,10 +866,7 @@ export function apply(ctx: ClientContext): void {
                       {denied && <p className="dsh-atlas-manager-status">{t('writeDenied')}</p>}
                       {notice && <NoticeLine notice={notice} />}
                     </div>
-                    {detail && <details className="dsh-atlas-manager-status dsh-atlas-manager-detail">
-                      <summary>{t('details')}</summary>
-                      <code>{detail}</code>
-                    </details>}
+                    <Diagnostic detail={detail} />
                   </div>
                   <div className="dsh-atlas-manager-control">
                     {stage && <StateDot state="ongoing" size={14} className="dsh-atlas-manager-spinner" />}

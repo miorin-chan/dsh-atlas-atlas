@@ -397,6 +397,117 @@ test('the Modules tab has a plain title and opens discovered bundles via openPac
   assert.equal(localeListeners.size, 0)
 })
 
+test('combines status filters and search, refreshes after changes and never guesses unknown switch states', async () => {
+  const effects: Array<() => void> = []
+  const slots = new Map<string, (props: Record<string, unknown>) => unknown>()
+  let changed: () => void
+  let reads = 0
+  let failure = true
+  let draftEnabled = true
+  let delayRead = false
+  const slowResponse = Promise.withResolvers<void>()
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => ({ json: async () => ({ ok: true, value: [] }) })) as never
+  const locale = { active: 'en' }
+  plugin.apply({
+    effect(install: () => () => void) { effects.push(install()) },
+    on: () => () => {},
+    remote: {
+      pluginManager: {
+        async listBundles() {
+          return { ok: true, value: [
+            { name: '@miorin/dsh-atlas-list', installed: true, enabled: true, rows: [
+              { rowId: 'draft', entryId: 'one', moduleName: '@local/draft', meta: { title: 'Draft' } },
+              { rowId: 'pin', entryId: 'two', moduleName: '@local/pin', meta: { title: 'Pin' } },
+            ] },
+            { name: '@miorin/dsh-atlas-session', installed: true, enabled: false, rows: [
+              { rowId: 'clock', moduleName: '@local/clock', meta: { title: 'Clock' } },
+            ] },
+          ] }
+        },
+        async listPlugins() {
+          reads++
+          if (failure) return { ok: false, error: { code: 'gateway/internal' } }
+          const value = [{ entryId: 'one', enabled: draftEnabled }, { entryId: 'two', enabled: false }]
+          if (delayRead) await slowResponse.promise
+          return { ok: true, value }
+        },
+      },
+      $on: (_: string, notify: () => void) => { changed = notify; return () => {} },
+    },
+    locale: {
+      bind: () => (key: string) => key,
+      resolveText: (value: string | Record<string, string>) => typeof value === 'string' ? value : value.en,
+      register: () => () => {}, subscribe: () => () => {}, getSnapshot: () => locale,
+    },
+    slots: {
+      inject: (_: string, register: () => () => void) => register(),
+      register({ name }: { name: string }, render: (props: Record<string, unknown>) => unknown) {
+        slots.set(name, render)
+        return () => { slots.delete(name) }
+      },
+    },
+  })
+  const panel = (allowed: boolean) => createElement(slots.get('plugins.bundle.config')! as never, {
+    view: 'page', useRemoteAccess: (method: string) => method !== 'pluginManager/listPlugins' || allowed,
+  })
+  let view: ReturnType<typeof create> | undefined
+  try {
+    await act(async () => { view = create(panel(false)) })
+    const button = (value: string) => view!.root.find(node => node.type === 'button' && node.props['data-atlas-filter'] === value)
+    const select = (value: string) => act(async () => button(value).props.onClick())
+    const input = () => view!.root.findByType('input')
+    const search = (value: string) => act(async () => input().props.onChange({ currentTarget: { value } }))
+    const shown = () => view!.root.findAll(n => !!n.props['data-atlas-preview']).map(n => n.props['data-atlas-preview'])
+    const status = () => view!.root.findByProps({ className: 'dsh-atlas-search-status' }).children.join('')
+    assert.equal(button('all').props['aria-pressed'], true)
+    await select('disabled')
+    assert.deepEqual(shown(), ['@local/clock'])
+    assert.match(status(), /stateUnavailable/)
+    assert.equal(reads, 0)
+    await act(async () => { view!.update(panel(true)) })
+    assert.match(status(), /stateFailed/)
+    assert.deepEqual(shown(), ['@local/clock'])
+    failure = false
+    await act(async () => view!.root.find(n => n.type === 'button' && n.children.includes('retry')).props.onClick())
+    assert.deepEqual(shown(), ['@local/clock', '@local/pin'])
+    await select('enabled')
+    assert.deepEqual(shown(), ['@local/draft'])
+    await search('draft')
+    await search('Draft')
+    assert.equal(reads, 2, 'a new keyword or switching between enabled and disabled reuses the state snapshot')
+    delayRead = true
+    await act(async () => { changed() })
+    assert.equal(reads, 3)
+    delayRead = false
+    draftEnabled = false
+    await act(async () => { changed() })
+    assert.equal(reads, 4)
+    assert.equal(status(), 'noFilteredResults')
+    await act(async () => { slowResponse.resolve() })
+    assert.deepEqual(shown(), [], 'a late response must not bring back an old switch value')
+    await select('disabled')
+    assert.equal(input().props.value, 'Draft')
+    assert.deepEqual(shown(), ['@local/draft'])
+    assert.deepEqual(view!.root.findByType('mark').children, ['Draft'])
+    await act(async () => input().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault() {}, stopPropagation() {} }))
+    assert.equal(button('disabled').props['aria-pressed'], true)
+    assert.equal(shown().length, 3)
+    await select('notInstalled')
+    await search('iOS 顶部')
+    assert.deepEqual(shown(), ['@miorin/dsh-ios-top-clearance'])
+    await select('all')
+    assert.equal(input().props.value, 'iOS 顶部')
+    await search('')
+    assert.equal(status(), '')
+    assert.equal(reads, 4)
+  } finally {
+    globalThis.fetch = originalFetch
+    if (view) act(() => view.unmount())
+    for (const dispose of effects.reverse()) dispose()
+  }
+})
+
 test('expands indented aggregate settings inline under bundle title subheadings in a single list', async () => {
   const effects: Array<() => void> = []
   const subscribers = new Map<string, Set<() => void>>()
@@ -1468,9 +1579,10 @@ test('explicitly checks DSH version alignment, previews all changes, cancels cle
   }
 })
 
-test('blocks installing an uninstalled Atlas when host reports no-compatible-version (HTTP 409)', async () => {
+test('blocks an incompatible install and keeps activation conflicts visible after leaving the uninstalled filter', async () => {
   const effects: Array<() => void> = []
   const installCalls: unknown[] = []
+  const mobile = '@miorin/dsh-atlas-mobile'
   const originalFetch = globalThis.fetch
   globalThis.fetch = (async (url: unknown) => {
     const target = String(url)
@@ -1488,6 +1600,9 @@ test('blocks installing an uninstalled Atlas when host reports no-compatible-ver
         async text() { return JSON.stringify({ ok: false, error: 'no-compatible-version' }) },
       } as unknown as Response
     }
+    if (target === '/api/dsh-atlas-alignment?atlas=mobile') {
+      return { async json() { return { ok: true, value: { spec: mobile, registry: 'https://registry.npmjs.org/' } } } } as never
+    }
     throw new Error(`unexpected fetch: ${target}`)
   }) as unknown as typeof fetch
 
@@ -1497,7 +1612,13 @@ test('blocks installing an uninstalled Atlas when host reports no-compatible-ver
     on: () => () => {},
     remote: {
       pluginManager: {
-        async listBundles() { return { ok: true, value: [] } },
+        async listBundles() {
+          const rows = [{ rowId: 'ios', moduleName: '@miorin/dsh-ios-top-clearance' }]
+          return { ok: true, value: installCalls.length ? [
+            { name: mobile, installed: true, availability: 'profile', enabled: false, rows },
+            { name: 'standalone', installed: true, enabled: true, rows },
+          ] : [] }
+        },
         async installBundle(spec: string, options?: Record<string, unknown>) {
           installCalls.push([spec, options])
           return { ok: true, value: { application: 'applied' } }
@@ -1539,6 +1660,18 @@ test('blocks installing an uninstalled Atlas when host reports no-compatible-ver
     assert.deepEqual(installCalls, [])
     assert.ok(runtimeRow.findByProps({ 'data-atlas-status': 'installFailed' }))
     assert.ok(runtimeRow.findAllByType('code').some(node => node.children.includes('alignSkipNoMatch')))
+    const filter = (value: string) => act(async () => view!.root.find(node =>
+      node.type === 'button' && node.props['data-atlas-filter'] === value).props.onClick())
+    await filter('notInstalled')
+    await act(async () => view!.root.findByType('input').props.onChange({ currentTarget: { value: 'ios-top-clearance' } }))
+    assert.ok(view!.root.findByProps({ 'data-atlas-filtered-notice': 'runtime' }).findByType('code').children.includes('alignSkipNoMatch'))
+    await act(async () => view!.root.findByProps({ 'data-atlas': 'mobile' }).findByProps({ role: 'switch' }).props.onClick())
+    assert.equal(installCalls.length, 1)
+    assert.equal(view!.root.findAllByProps({ 'data-atlas': 'mobile' }).length, 0)
+    assert.ok(view!.root.findByProps({ 'data-atlas-filtered-notice': 'mobile' }).findByProps({ 'data-atlas-status': 'conflict' }))
+    await filter('disabled')
+    assert.equal(view!.root.findAllByProps({ 'data-atlas-filtered-notice': 'mobile' }).length, 0)
+    assert.ok(view!.root.findByProps({ 'data-atlas': 'mobile' }).findByProps({ 'data-atlas-status': 'conflict' }))
   } finally {
     globalThis.fetch = originalFetch
     if (view !== undefined) act(() => view.unmount())

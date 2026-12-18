@@ -1,7 +1,10 @@
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 
 type BundleRow = BundleInfo['rows'][number]
-export type SearchMember = Pick<BundleRow, 'moduleName' | 'meta'> & { readonly rowId?: string }
+export type SearchMember = Pick<BundleRow, 'moduleName' | 'meta' | 'entryId'> & { readonly rowId?: string }
+export const MEMBER_FILTERS = ['all', 'enabled', 'disabled', 'notInstalled'] as const
+export type MemberStateFilter = typeof MEMBER_FILTERS[number]
+export type MemberStates = ReadonlyMap<string, boolean>
 
 // Alternate ways to describe an action when the plugin has a figurative title or uses a different term.
 const featureTerms = new Map<string, string>([
@@ -79,7 +82,7 @@ export function indexBundle(
   const names = [...fields('title', titles), ...fields('title', bundle?.meta?.title), ...fields('identifier', name)]
   const descriptions = [...fields('description', bundle?.meta?.description), ...fields('description', bundle?.description)]
   return {
-    name,
+    name, installed: !!bundle?.installed, enabled: !!bundle?.enabled,
     title: combine(names), description: combine(descriptions), sources: [...names, ...descriptions],
     members: members.map(row => {
       const sources = [
@@ -108,17 +111,36 @@ function matchParts(text: string, term: string): string[] | undefined {
   }
 }
 
-export function searchBundles(index: readonly ReturnType<typeof indexBundle>[], query: string) {
+type Group = ReturnType<typeof indexBundle>
+
+// An installed, deselected bundle keeps its saved member choices, but none of them is on.
+// Within a selected bundle only the specific loader entry can tell us the switch state.
+function memberState(group: Group, row: SearchMember, states?: MemberStates): Exclude<MemberStateFilter, 'all'> | undefined {
+  if (!group.installed) return 'notInstalled'
+  if (!group.enabled) return 'disabled'
+  const enabled = row.entryId && states?.get(row.entryId)
+  if (typeof enabled !== 'boolean') return undefined
+  return enabled ? 'enabled' : 'disabled'
+}
+
+export function searchBundles(
+  index: readonly Group[], query: string, filter: MemberStateFilter = 'all', states?: MemberStates,
+) {
   const terms = [...new Set(query.trim().split(/\s+/u).map(normalize).filter(Boolean))]
-  if (!terms.length) return undefined
+  if (!terms.length && filter === 'all') return undefined
   const results = new Map<string, GroupHit>()
   for (const group of index) {
     const memberTerms = terms.filter(term => !matchParts(group.title, term))
-    // A bundle name can qualify a search. Never pool descriptions of unrelated siblings.
-    const required = memberTerms.length ? memberTerms : terms
-    const members = group.members.filter(member => required.every(term => matchParts(member.text, term)))
+    // An exact bundle name scopes a state filter to that bundle. A description alone should
+    // never make an empty bundle (or a sibling in the wrong state) appear in filtered results.
+    const wholeBundle = filter !== 'all' && !memberTerms.length && group.sources.some(source =>
+      (source.kind === 'title' || source.kind === 'identifier') && source.key === terms.join(''))
+    const required = memberTerms.length || wholeBundle ? memberTerms : terms
+    const members = group.members
+      .filter(({ row }) => filter === 'all' || memberState(group, row, states) === filter)
+      .filter(member => required.every(term => matchParts(member.text, term)))
       .map(({ row, sources }) => ({ row, sources, terms: required }))
-    if (members.length || !memberTerms.length || group.description.includes(memberTerms.join(''))) {
+    if (members.length || (filter === 'all' && (!memberTerms.length || group.description.includes(memberTerms.join(''))))) {
       const headingTerms = members.length ? terms.filter(term => !memberTerms.includes(term)) : terms
       results.set(group.name, { heading: { sources: group.sources, terms: headingTerms }, members })
     }

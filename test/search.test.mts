@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ATLAS_BUNDLES, type Atlas } from '../lib/atlas.js'
-import { describeMatch, indexBundle, searchBundles, type TextRange } from '../lib/search.js'
+import { describeMatch, indexBundle, searchBundles, type MemberStateFilter, type TextRange } from '../lib/search.js'
 import { LABELS } from '../src/client/labels.ts'
 import { MEMBER_CATALOG } from '../src/client/member-catalog.ts'
 
@@ -99,4 +99,34 @@ test('explains hidden translations and aliases per term and separates bundle-onl
   const match = describeMatch(hit, '入木三分', description)
   assert.deepEqual(snippets(description, match.description), ['自动', '置顶'])
   assert.deepEqual(match.reasons.map(reason => [reason.kind, reason.text]), [['alias', '自动置顶']])
+})
+
+test('intersects keywords with individual entry states, disabled bundles and the uninstalled catalog', () => {
+  const live = indexBundle('@local/mixed', { en: 'Mixed Tools' }, {
+    installed: true, enabled: true, name: '@local/mixed', description: 'Hide siblings', rows: [
+      { rowId: 'a', entryId: 'p1', moduleName: '@miorin/dsh-session-rewind', meta: { title: { en: 'Left Unsaid' } } },
+      { rowId: 'b', entryId: 'p2', moduleName: '@local/notes', meta: { title: 'Notes' } },
+      { rowId: 'c', entryId: 'unreported', moduleName: '@local/other' },
+      { rowId: 'd', moduleName: '@local/unmapped' },
+    ],
+  } as never)
+  const offline = indexBundle('mobile', {}, undefined, MEMBER_CATALOG.mobile)
+  const index = [live, installed, offline]
+  const states = new Map([['p1', true], ['p2', false], ['paper', true]])
+  const hits = (filter: MemberStateFilter, query = '') => [...searchBundles(index, query, filter, states)!.values()]
+    .flatMap(group => group.members.map(hit => hit.row.rowId ?? hit.row.moduleName))
+  assert.deepEqual(hits('enabled'), ['a'])
+  assert.deepEqual(hits('disabled'), ['b', 'paper', 'second', 'third'])
+  assert.deepEqual(hits('notInstalled'), ['@miorin/dsh-swipe-back', '@miorin/dsh-ios-top-clearance'])
+  assert.deepEqual(hits('enabled', '撤回消息'), ['a'])
+  assert.deepEqual(hits('disabled', '撤回消息'), [])
+  assert.deepEqual(hits('disabled', 'Mixed Tools'), ['b'])
+  assert.deepEqual(hits('disabled', '工具合集 保存'), ['paper'])
+  assert.deepEqual(hits('notInstalled', 'iOS 顶部'), ['@miorin/dsh-ios-top-clearance'])
+  assert.deepEqual(hits('notInstalled', 'Notes'), [])
+  assert.deepEqual(hits('all', 'unmapped'), ['d'])
+  assert.equal(searchBundles(index, 'Hide siblings', 'enabled', states)?.size, 0)
+  assert.equal(searchBundles(index, '工具合集', 'enabled', states)?.size, 0)
+  assert.equal(searchBundles(index, '', 'enabled')?.size, 0)
+  assert.equal(searchBundles(index, '  ', 'all', states), undefined)
 })

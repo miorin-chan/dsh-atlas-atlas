@@ -9,7 +9,10 @@ Once enabled, open **Plugins → Modules** to toggle bundles and expand sub-plug
 Search by name, feature or package. For example, `git diff` finds **Repo Atelier**.
 Matching words are highlighted in names and descriptions.
 A note identifies any alias or translation that explains a match.
-Use spaces to combine keywords and press **Esc** in the search box to restore the full list.
+Use spaces to combine keywords.
+Choose **Enabled**, **Disabled** or **Not installed** with or without a search term.
+Press **Esc** in the search box or use the clear button to remove just the keywords.
+Choose **All** to remove the status filter while keeping the keywords.
 Open a member bundle’s details from its row and use Back to return to **Modules**.
 The same controls remain available under **Plugins → Installed** on the manager’s detail page.
 Enabling the tab keeps your default tab unchanged.
