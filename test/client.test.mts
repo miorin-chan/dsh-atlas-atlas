@@ -136,7 +136,7 @@ test('registers Modules beside the existing detail panel, follows all eight loca
     },
     slots: {
       inject(slot: string, register: () => () => void) {
-        assert.ok(['plugins.bundle.config', 'plugins.tab'].includes(slot))
+        assert.ok(['plugins.bundle.config', 'plugins.tab', 'shell.overlay'].includes(slot))
         return register()
       },
       register(options: Record<string, unknown>, render: (p: Record<string, unknown>) => unknown) {
@@ -152,7 +152,8 @@ test('registers Modules beside the existing detail panel, follows all eight loca
   const tab = slots.get('plugins.tab:dsh-atlas-atlas')!
   assert.equal(tab.options.order, -900)
   const label = tab.options.label as () => string
-  assert.equal(slots.size, 2)
+  assert.equal(slots.get('shell.overlay:miorin.plugin-tab-order')?.options.priority, -900)
+  assert.equal(slots.size, 3)
   assert.deepEqual([...subscriptions].sort(), ['connection/reset', 'plugin-manager/changed'])
 
   const labels = locales.get('dsh-atlas-atlas')!
@@ -230,7 +231,7 @@ test('registers Modules beside the existing detail panel, follows all eight loca
   assert.equal(subscriptions.size, 0)
 })
 
-test('the Modules tab opens the manager and discovered bundles via openPackage, respecting read access', async () => {
+test('the Modules tab has a plain title and opens discovered bundles via openPackage, respecting read access', async () => {
   const effects: Array<() => void> = []
   const fetchUrls: string[] = []
   const opened: string[] = []
@@ -312,11 +313,7 @@ test('the Modules tab opens the manager and discovered bundles via openPackage, 
     assert.deepEqual(view!.root.findByType('h2').children, ['模块模块化改良计划'])
     assert.ok(view!.root.findByProps({ className: 'dsh-atlas-manager-status' }).children.includes(labels!.zh.readDenied))
     assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 0)
-    const details = view!.root.findByProps({ 'data-atlas-open': '@miorin/dsh-atlas-atlas' })
-    assert.equal(details.props['aria-label'], '打开模块模块化改良计划详情页')
-    assert.ok(view!.root.findByProps({ 'data-test-tooltip-label': details.props['aria-label'] }))
-    details.props.onClick()
-    assert.deepEqual(opened, ['@miorin/dsh-atlas-atlas'])
+    assert.equal(view!.root.findAllByProps({ 'data-atlas-open': '@miorin/dsh-atlas-atlas' }).length, 0)
 
     await act(async () => {
       view!.update(createElement(Tab as never, { openPackage, useRemoteAccess: () => true }))
@@ -326,7 +323,7 @@ test('the Modules tab opens the manager and discovered bundles via openPackage, 
       for (const notify of localeListeners) notify()
     })
     assert.deepEqual(view!.root.findByType('h2').children, ['Atlas Modular Improvement Plan'])
-    assert.ok(view!.root.findByProps({ 'data-test-tooltip-label': 'Open Atlas Modular Improvement Plan details' }))
+    assert.equal(view!.root.findAllByProps({ 'data-atlas-open': '@miorin/dsh-atlas-atlas' }).length, 0)
     assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
     const bundlesList = view!.root.findByProps({ 'data-atlas-panel': 'bundles' })
     const switches = bundlesList.findAllByProps({ role: 'switch' })
@@ -338,7 +335,7 @@ test('the Modules tab opens the manager and discovered bundles via openPackage, 
     assert.equal(discoveredList.findAll(n => n.children?.includes('Custom Aggregate')).length > 0, true)
     assert.equal(discoveredList.findAll(n => n.children?.includes('@miorin/dsh-atlas-list')).length, 0)
     discoveredList.findByProps({ 'data-atlas-open': '@local/custom-bundle' }).props.onClick()
-    assert.deepEqual(opened, ['@miorin/dsh-atlas-atlas', '@local/custom-bundle'])
+    assert.deepEqual(opened, ['@local/custom-bundle'])
 
     assert.equal(view!.root.findAllByProps({ 'data-primitive-input': '' }).length, 0)
     assert.equal(slots.has('plugins.detail.section'), false)

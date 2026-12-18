@@ -6,8 +6,7 @@ Manage the workspace, session, list, continuity, visual, plugin, mobile,
 and runtime bundles—and any other installed `dsh.aggregate` bundles—from one page.
 In DeepSeek Harness Web or Desktop, open **Plugins → Add plugin** and enter `@miorin/dsh-atlas-atlas`.
 Once enabled, open **Plugins → Modules** to toggle bundles and expand sub-plugin settings inline.
-Use the arrow beside **Atlas Modular Improvement Plan** to open the manager’s details.
-The back button returns to **Modules**.
+Open a member bundle’s details from its row and use Back to return to **Modules**.
 The same controls remain available under **Plugins → Installed** on the manager’s detail page.
 Enabling the tab keeps your default tab unchanged.
 

@@ -49,6 +49,7 @@ import {
   type Progress,
 } from '../lib/atlas.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
+import { registerPluginTab } from './plugin-tab.js'
 import { ATLAS_ICONS } from './published-icons.js'
 import { CSS } from './styles.js'
 
@@ -454,16 +455,9 @@ export function apply(ctx: ClientContext): void {
 
   function AtlasPage(props: PanelProps) {
     useSyncExternalStore(subscribeLocale, localeSnapshot)
-    const title = t('selfBundle')
     return (
       <div>
         <style>{CSS}</style>
-        {props.openPackage && (
-          <div className="dsh-atlas-manager-tab-heading">
-            <h2>{title}</h2>
-            <OpenDetailsButton packageName={PACKAGE} displayName={title} openPackage={props.openPackage} />
-          </div>
-        )}
         <AtlasPanel {...props} />
       </div>
     )
@@ -1047,6 +1041,7 @@ export function apply(ctx: ClientContext): void {
   }
 
   ctx.effect(() => ctx.locale.register(NS, LABELS), `${NS}: locale`)
+  registerPluginTab(ctx, { id: NS, label: () => t('tab'), title: () => t('selfBundle'), Panel: AtlasPage })
   ctx.effect(() => {
     const refreshIfObserved = () => {
       if (observers > 0) void refresh()
@@ -1059,14 +1054,9 @@ export function apply(ctx: ClientContext): void {
         ? <AtlasPage useRemoteAccess={useRemoteAccess} renderFactorySlot={renderFactorySlot} />
         : null,
     ))
-    const tab = ctx.slots.inject('plugins.tab', () => ctx.slots.register(
-      { name: 'plugins.tab', id: NS, order: -900, label: () => t('tab') },
-      AtlasPage,
-    ))
 
     return () => {
       disposed = true
-      tab()
       panel()
       reset()
       changed()

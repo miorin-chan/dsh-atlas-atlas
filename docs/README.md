@@ -15,8 +15,11 @@
 ## 行为
 
 管理卡通过 `plugins.tab` 注册「模块」页签（`id: dsh-atlas-atlas`，`order: -900`），不改写默认选择。
+管理卡自带[页签排序适配](../src/client/tab-order.tsx)，与搜索、开发插件共用 `shell.overlay` 的一个位置。
+只启用管理卡时，「模块」仍排在「已安装」之前。
 页签和 `plugins.bundle.config` 的 `page` 视图共用管理面板及其清单、操作进度和订阅。
-页签标题旁的箭头通过 `openPackage` 打开总管理卡详情，使原生返回按钮可以回到「模块」。
+[通用页签组件](../src/client/plugin-tab.tsx)负责注册页签和渲染纯文字标题。
+管理卡自身的详情入口保留在「已安装」。
 
 管理卡本身不依赖第三方运行时 npm 包（仅随附内部伴随子插件 `@miorin/dsh-atlas-profile` 挂载原生设置页签，
 可在组件行单独停用）。
@@ -76,6 +79,7 @@ npm run check
 测试直接导入从 `src/lib/atlas.ts`、`src/lib/discover-aggregates.ts` 和 `src/lib/alignment.ts` 编译的 `lib/*.js` 产物，
 Git 忽略这些产物。
 从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-atlas-atlas`。
+跨插件页签回归运行 `node tools/dsh-web-drive/verify-plugin-tabs.mts`，所需插件见工作区的 Web 驱动说明。
 开关适配的官方代码版本和许可见[第三方声明](../THIRD-PARTY-NOTICES.md)。
 
 ## 一次性 profile 实测（0.1.0）
