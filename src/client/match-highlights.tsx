@@ -1,44 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
-import { describeMatch, type MatchReason, type MemberHit, type TextRange } from '../lib/search.js'
-import type { AtlasLabelKey } from './labels.js'
-
-const reasonKeys = {
-  title: 'matchTitle', description: 'matchDescription', alias: 'matchAlias', identifier: 'matchIdentifier',
-} as const
-export type ReasonLabel = (reason: MatchReason) => string
-
-export function useReasonLabel(active: string, t: (key: AtlasLabelKey) => string): ReasonLabel {
-  return useMemo(() => {
-    const languages = new Intl.DisplayNames(active, { type: 'language' })
-    return ({ kind, language }) => {
-      const field = t(reasonKeys[kind])
-      if (!language) return field
-      // Third-party metadata may contain a locale tag unknown to Intl.
-      let name = language
-      try { name = languages.of(language) ?? language } catch { /* retain the literal tag */ }
-      return `${name} · ${field}`
-    }
-  }, [active, t])
-}
-
-export function marked(text: string, ranges: readonly TextRange[] = []): ReactNode {
-  if (!ranges.length) return text
-  const nodes: ReactNode[] = []
-  let offset = 0
-  for (const { start, end } of ranges) {
-    nodes.push(text.slice(offset, start), <mark className="dsh-atlas-mark" key={start}>{text.slice(start, end)}</mark>)
-    offset = end
-  }
-  return [...nodes, text.slice(offset)]
-}
-
-export function MatchReasons({ reasons, label }: { reasons: MatchReason[]; label: ReasonLabel }) {
-  return reasons.map((reason, i) => (
-    <p className="dsh-atlas-match-reason" key={i}>
-      {label(reason)} · <bdi lang={reason.language}>{marked(reason.text, reason.ranges)}</bdi>
-    </p>
-  ))
-}
+import { useLayoutEffect, useRef } from 'react'
+import { describeMatch, type TextRange } from '../lib/search-match.js'
+import type { MemberHit } from '../lib/search.js'
+import type { ReasonLabel } from './search-evidence.js'
 
 // Aggregate factories own the rendered switches, text and disclosure buttons. Paint ranges on
 // their existing text nodes and attach only our own notes. Factories may finish loading later.
@@ -83,7 +46,7 @@ export function useFactoryHighlights(hits: readonly MemberHit[], label: ReasonLa
         paint(description, match.description)
         for (const reason of match.reasons) {
           const note = document.createElement('p')
-          note.className = 'dsh-atlas-match-reason'
+          note.className = 'dsh-search-reason'
           const excerpt = document.createElement('bdi')
           if (reason.language) excerpt.lang = reason.language
           excerpt.textContent = reason.text

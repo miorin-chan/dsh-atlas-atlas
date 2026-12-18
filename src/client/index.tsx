@@ -49,8 +49,9 @@ import {
   type Progress,
 } from '../lib/atlas.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
-import { describeMatch, type MemberStates } from '../lib/search.js'
-import { marked, MatchReasons, useReasonLabel } from './match-highlights.js'
+import type { MemberStates } from '../lib/search.js'
+import { describeMatch } from '../lib/search-match.js'
+import { marked, MatchReasons, useReasonLabel } from './search-evidence.js'
 import { MemberFilter, MemberPreview, MemberSearch, useMemberSearch } from './member-search.js'
 import { registerPluginTab } from './plugin-tab.js'
 import { ATLAS_ICONS } from './published-icons.js'

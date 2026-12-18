@@ -3,11 +3,11 @@ import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { Button, IconCloseOutlineRegular, IconSearchOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ATLAS_BUNDLES, type Atlas, type DiscoveredAggregate } from '../lib/atlas.js'
-import {
-  describeMatch, indexBundle, MEMBER_FILTERS, searchBundles, type MemberHit, type MemberStateFilter, type MemberStates,
-} from '../lib/search.js'
+import { indexBundle, MEMBER_FILTERS, searchBundles, type MemberHit, type MemberStateFilter, type MemberStates } from '../lib/search.js'
+import { describeMatch } from '../lib/search-match.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
-import { marked, MatchReasons, useFactoryHighlights, type ReasonLabel } from './match-highlights.js'
+import { useFactoryHighlights } from './match-highlights.js'
+import { marked, MatchReasons, type ReasonLabel } from './search-evidence.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
 
 const themes = Object.keys(ATLAS_BUNDLES) as Atlas[]
@@ -175,7 +175,7 @@ export function MemberPreview({ locale, hits, label }: { locale: LocaleRuntime; 
         const match = describeMatch(hit, title, description)
         return (
           <li key={rowId ?? moduleName} data-atlas-preview={moduleName}>
-            <span>{marked(title, match.title)}</span>
+            <span className="dsh-atlas-preview-title">{marked(title, match.title)}</span>
             {description && <p className="dsh-atlas-manager-status">{marked(description, match.description)}</p>}
             <MatchReasons reasons={match.reasons} label={label} />
           </li>

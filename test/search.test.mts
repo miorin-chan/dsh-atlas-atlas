@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ATLAS_BUNDLES, type Atlas } from '../lib/atlas.js'
-import { describeMatch, indexBundle, searchBundles, type MemberStateFilter, type TextRange } from '../lib/search.js'
+import { indexBundle, searchBundles, type MemberStateFilter } from '../lib/search.js'
+import { describeMatch, type TextRange } from '../lib/search-match.js'
 import { LABELS } from '../src/client/labels.ts'
 import { MEMBER_CATALOG } from '../src/client/member-catalog.ts'
 
