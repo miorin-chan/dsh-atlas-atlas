@@ -9,13 +9,19 @@
 中文管理器的正式名称为「模块模块化改良计划」。
 开头重复的「模块」是有意设计的叠词，维护中文文案时保留完整名称。
 英文正式名称为「Atlas Modular Improvement Plan」。
-其他语言采用各自的译名。每个开关在对应语言下都与成员包的 `meta.title` 一致。
+页签使用短名「模块」（英文 `Modules`），面板标题使用当前语言的 `meta.title`。
+每个开关在对应语言下都与成员包的 `meta.title` 一致。
 
 ## 行为
 
+管理卡通过 `plugins.tab` 注册「模块」页签（`id: dsh-atlas-atlas`，`order: -900`），不改写默认选择。
+页签和 `plugins.bundle.config` 的 `page` 视图共用管理面板及其清单、操作进度和订阅。
+页签标题旁的箭头通过 `openPackage` 打开总管理卡详情，使原生返回按钮可以回到「模块」。
+
 管理卡本身不依赖第三方运行时 npm 包（仅随附内部伴随子插件 `@miorin/dsh-atlas-profile` 挂载原生设置页签，
-可在组件行单独停用），通过 `plugins.bundle.config` 插槽按工作区、会话、列表、脉络、外观、插件、移动端、
-运行时的顺序渲染八个开关，同时提供零依赖只读 Host 路由 `GET /api/dsh-atlas-aggregates`（浏览器会话鉴权），
+可在组件行单独停用）。
+面板按工作区、会话、列表、脉络、外观、插件、移动端、运行时的顺序渲染八个开关。
+只读 Host 路由 `GET /api/dsh-atlas-aggregates` 使用浏览器会话鉴权，
 从已安装 profile 包的 `package.json` 读取 `dsh.aggregate` 声明以发现包括未启用聚合包在内的第三方聚合包。
 管理卡从 `pluginManager.listBundles` 获取当前 profile 的整包状态，
 并在收到 `plugin-manager/changed` 或连接恢复后同步刷新。
@@ -23,7 +29,7 @@
 管理卡订阅 `plugins.bundle.config` 与成员子槽变更，
 在唯一列表内直接将可配置成员的标题（及图标）作为展开/折叠开关（默认收起）：
 点击标题后就在该行下方缩进并带竖向引导线原位展开全部活跃成员设置（内部各子插件同样以子标题控制折叠/展开）。
-对于已安装的官方或自动发现的聚合包，点击标题右侧跳转按钮调用 `ctx.pluginNavigation.openBundle` 打开详情页。
+已安装聚合包标题右侧的跳转按钮在「模块」页签调用 `openPackage`，在总管理卡详情页沿用 `ctx.pluginNavigation.openBundle`。
 
 开启尚未安装的成员包时，管理卡先通过 `GET /api/dsh-atlas-alignment?atlas=<key>` 查询与当前 DSH 版本兼容的精确版本，
 再调用 DSH 的 `installBundle` 从配置的 registry 安装并保存精确版本；若注册表明确无兼容版本（例如仅存在已弃用旧版），
@@ -50,6 +56,8 @@
 同时让 `@miorin/dsh-atlas-dev` 能够直接切换 `@miorin/dsh-atlas-atlas` 自身的安装来源。
 总管理卡在成员包列表标题行的右端尝试渲染 `dsh-atlas-dev.manager-shortcut` Factory。
 开发插件启用时注册该 Factory，未注册时此处不渲染内容。
+「模块」页签将 `openPackage` 传给该入口，使用户从开发插件详情返回「模块」。
+总管理卡详情页保留原有跳转方式。
 
 ## 成员图标
 

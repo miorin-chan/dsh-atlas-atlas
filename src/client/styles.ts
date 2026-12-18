@@ -12,6 +12,21 @@ export const CSS = `
   white-space: nowrap;
   border: 0;
 }
+.dsh-atlas-manager-tab-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.dsh-atlas-manager-tab-heading > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
 .dsh-atlas-manager-heading-row {
   display: flex;
   align-items: center;

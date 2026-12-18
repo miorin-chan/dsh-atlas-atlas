@@ -113,11 +113,12 @@ const testPrimitivesStub = {
 
 const plugin = registration!.factory(id => id === '@deepseek-ai/dsh-client-ui-primitives' ? testPrimitivesStub : testRequire(id))
 
-test('mounts only plugins.bundle.config, validates 8 locales, and disposes cleanly', () => {
+test('registers Modules beside the existing detail panel, follows all eight locales, and disposes cleanly', () => {
   const effects: Array<() => void> = []
   const subscriptions = new Set<string>()
   const slots = new Map<string, { name: string; options: Record<string, unknown>; render: (p: Record<string, unknown>) => unknown }>()
   const locales = new Map<string, Record<string, Record<string, string>>>()
+  let activeLanguage = 'en'
   const subscribe = (event: string) => {
     subscriptions.add(event)
     return () => subscriptions.delete(event)
@@ -127,7 +128,7 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
     on: subscribe,
     remote: { pluginManager: {}, $on: subscribe },
     locale: {
-      bind: () => (key: string) => key,
+      bind: (namespace: string) => (key: string) => locales.get(namespace)![activeLanguage][key],
       register(namespace: string, labels: Record<string, Record<string, string>>) {
         locales.set(namespace, labels)
         return () => locales.delete(namespace)
@@ -135,7 +136,7 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
     },
     slots: {
       inject(slot: string, register: () => () => void) {
-        assert.equal(slot, 'plugins.bundle.config')
+        assert.ok(['plugins.bundle.config', 'plugins.tab'].includes(slot))
         return register()
       },
       register(options: Record<string, unknown>, render: (p: Record<string, unknown>) => unknown) {
@@ -148,10 +149,16 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
   plugin.apply(ctx)
 
   assert.equal(slots.get('plugins.bundle.config:@miorin/dsh-atlas-atlas')?.name, 'plugins.bundle.config')
-  assert.equal(slots.size, 1)
+  const tab = slots.get('plugins.tab:dsh-atlas-atlas')!
+  assert.equal(tab.options.order, -900)
+  const label = tab.options.label as () => string
+  assert.equal(slots.size, 2)
   assert.deepEqual([...subscriptions].sort(), ['connection/reset', 'plugin-manager/changed'])
 
   const labels = locales.get('dsh-atlas-atlas')!
+  const tabTitles: Record<string, string> = {
+    en: 'Modules', zh: '模块', ja: 'モジュール', de: 'Module', es: 'Módulos', fr: 'Modules', pt: 'Módulos', ru: 'Модули',
+  }
   const listTitles: Record<string, string> = {
     en: 'List Modular Improvement Plan',
     zh: '列表模块化改良计划',
@@ -184,6 +191,8 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
   }
   assert.deepEqual(Object.keys(labels).sort(), Object.keys(listTitles).sort())
   for (const [language, localized] of Object.entries(labels)) {
+    activeLanguage = language
+    assert.equal(label(), tabTitles[language], language)
     assert.deepEqual(Object.keys(localized).sort(), Object.keys(labels.en).sort())
     assert.equal(localized.list, listTitles[language], language)
     assert.equal(localized.visual, visualTitles[language], language)
@@ -201,6 +210,7 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
     const { meta } = JSON.parse(readFileSync(new URL(`../locale/${language}.json`, import.meta.url), 'utf8')) as {
       meta: { title: string; description: string; detail: string }
     }
+    assert.equal(localized.selfBundle, meta.title, language)
     assert.equal(meta.detail, `docs/DETAIL.${language}.md`, language)
     assert.equal(existsSync(new URL(`../${meta.detail}`, import.meta.url)), true, meta.detail)
     if (language === 'zh') {
@@ -220,9 +230,14 @@ test('mounts only plugins.bundle.config, validates 8 locales, and disposes clean
   assert.equal(subscriptions.size, 0)
 })
 
-test('renders eight Atlas switches and discovered aggregates without local-dev inputs or detail slots', async () => {
+test('the Modules tab opens the manager and discovered bundles via openPackage, respecting read access', async () => {
   const effects: Array<() => void> = []
   const fetchUrls: string[] = []
+  const opened: string[] = []
+  const openPackage = (name: string) => { opened.push(name) }
+  let labels: Record<string, Record<string, string>>
+  let language = 'zh'
+  const localeListeners = new Set<() => void>()
   const originalFetch = globalThis.fetch
   globalThis.fetch = (async (url: unknown) => {
     fetchUrls.push(String(url))
@@ -243,6 +258,7 @@ test('renders eight Atlas switches and discovered aggregates without local-dev i
   plugin.apply({
     effect(install: () => () => void) { effects.push(install()) },
     on: () => () => {},
+    get: () => ({ openBundle() { assert.fail('tab navigation must keep its return target') } }),
     remote: {
       pluginManager: {
         async listBundles(...args: unknown[]) {
@@ -271,11 +287,11 @@ test('renders eight Atlas switches and discovered aggregates without local-dev i
       $on: () => () => {},
     },
     locale: {
-      bind: () => (key: string) => key,
+      bind: () => (key: string, params?: { name: string }) => labels[language][key].replace('{name}', params?.name ?? ''),
       resolveText: (value: unknown) => String(value),
-      register: () => () => {},
-      subscribe: () => () => {},
-      getSnapshot: () => 'en',
+      register: (_: string, strings: typeof labels) => { labels = strings; return () => {} },
+      subscribe: (notify: () => void) => { localeListeners.add(notify); return () => localeListeners.delete(notify) },
+      getSnapshot: () => language,
     },
     slots: {
       inject: (_: string, register: () => () => void) => register(),
@@ -286,23 +302,43 @@ test('renders eight Atlas switches and discovered aggregates without local-dev i
     },
   })
 
-  const Panel = slots.get('plugins.bundle.config')!
+  const Tab = slots.get('plugins.tab')!
   let view: ReturnType<typeof create> | undefined
   try {
     await act(async () => {
-      view = create(createElement(Panel as never, { view: 'page', useRemoteAccess: () => true }))
+      view = create(createElement(Tab as never, { openPackage, useRemoteAccess: () => false }))
     })
+    assert.deepEqual(fetchUrls, [])
+    assert.deepEqual(view!.root.findByType('h2').children, ['模块模块化改良计划'])
+    assert.ok(view!.root.findByProps({ className: 'dsh-atlas-manager-status' }).children.includes(labels!.zh.readDenied))
+    assert.equal(view!.root.findAllByProps({ role: 'switch' }).length, 0)
+    const details = view!.root.findByProps({ 'data-atlas-open': '@miorin/dsh-atlas-atlas' })
+    assert.equal(details.props['aria-label'], '打开模块模块化改良计划详情页')
+    assert.ok(view!.root.findByProps({ 'data-test-tooltip-label': details.props['aria-label'] }))
+    details.props.onClick()
+    assert.deepEqual(opened, ['@miorin/dsh-atlas-atlas'])
+
+    await act(async () => {
+      view!.update(createElement(Tab as never, { openPackage, useRemoteAccess: () => true }))
+    })
+    await act(async () => {
+      language = 'en'
+      for (const notify of localeListeners) notify()
+    })
+    assert.deepEqual(view!.root.findByType('h2').children, ['Atlas Modular Improvement Plan'])
+    assert.ok(view!.root.findByProps({ 'data-test-tooltip-label': 'Open Atlas Modular Improvement Plan details' }))
     assert.deepEqual(fetchUrls, ['/api/dsh-atlas-aggregates'])
     const bundlesList = view!.root.findByProps({ 'data-atlas-panel': 'bundles' })
     const switches = bundlesList.findAllByProps({ role: 'switch' })
-    assert.deepEqual(switches.flatMap(item => item.props['aria-label'] ?? []), ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime'])
-    assert.equal(switches.find(item => item.props['aria-label'] === 'continuity')?.props.disabled, false)
-    assert.equal(switches.find(item => item.props['aria-label'] === 'visual')?.props.disabled, false)
-    assert.equal(switches.find(item => item.props['aria-label'] === 'runtime')?.props.disabled, false)
+    const themes = ['workspace', 'session', 'list', 'continuity', 'visual', 'plugin', 'mobile', 'runtime']
+    assert.deepEqual(switches.map(item => item.props['aria-label']), themes.map(theme => labels.en[theme]))
+    assert.ok(switches.every(item => item.props.disabled === false))
 
     const discoveredList = view!.root.findByProps({ 'data-discovered-aggregates': '' })
     assert.equal(discoveredList.findAll(n => n.children?.includes('Custom Aggregate')).length > 0, true)
     assert.equal(discoveredList.findAll(n => n.children?.includes('@miorin/dsh-atlas-list')).length, 0)
+    discoveredList.findByProps({ 'data-atlas-open': '@local/custom-bundle' }).props.onClick()
+    assert.deepEqual(opened, ['@miorin/dsh-atlas-atlas', '@local/custom-bundle'])
 
     assert.equal(view!.root.findAllByProps({ 'data-primitive-input': '' }).length, 0)
     assert.equal(slots.has('plugins.detail.section'), false)
@@ -312,6 +348,7 @@ test('renders eight Atlas switches and discovered aggregates without local-dev i
     if (view !== undefined) act(() => view.unmount())
     for (const dispose of effects.reverse()) dispose()
   }
+  assert.equal(localeListeners.size, 0)
 })
 
 test('expands indented aggregate settings inline under bundle title subheadings in a single list', async () => {
@@ -657,16 +694,25 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
     $on: () => () => {},
   } as never)
 
+  const openedFromTab: string[] = []
+  const openPackage = (name: string) => { openedFromTab.push(name) }
   const disposeStatefulRoot = ctx.slots.register({
     name: 'root',
     children: {
       'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
+      'plugins.tab': { kind: 'list', scope: 'root' },
       'plugins.detail.actions': { kind: 'list', scope: 'root' },
     },
   } as never, (({ renderSlot }: Record<string, unknown>) => {
     const [target, setTarget] = reactUseState('@miorin/dsh-atlas-list')
     setTargetKey = setTarget
-    const render = renderSlot as (slot: string, owner: Record<string, unknown>, opts?: { entryKey?: string }) => unknown
+    const render = renderSlot as (slot: string, owner: Record<string, unknown>, opts?: { entryKey?: string; only?: string }) => unknown
+    if (target === 'modules') {
+      return createElement('div', { 'data-test-root': target }, render('plugins.tab', {
+        openPackage,
+        useRemoteAccess: () => true,
+      }, { only: 'dsh-atlas-atlas' }))
+    }
     return createElement('div', { 'data-test-root': target }, render('plugins.bundle.config', {
       view: 'page',
       useRemoteAccess: () => true,
@@ -771,18 +817,31 @@ test('end-to-end integration with real DSH SlotRegistry, createSlotRenderer, and
     assert.equal(renderer!.root.findAllByProps({ role: 'tab' }).length, 0)
     assert.equal(renderer!.root.findAllByProps({ 'data-atlas-section': 'settings' }).length, 0)
     assert.ok(renderer!.root.findByProps({ 'data-atlas-panel': 'bundles' }))
+    assert.equal(renderer!.root.findAllByType('h2').length, 0)
+    assert.equal(renderer!.root.findAllByProps({ 'data-atlas-open': '@miorin/dsh-atlas-atlas' }).length, 0)
     const shortcutSelector = { 'data-test-dev-shortcut': '' }
     assert.equal(renderer!.root.findAllByProps(shortcutSelector).length, 0)
     let disposeShortcut: (() => void) | undefined
     await act(async () => {
       disposeShortcut = ctx.slots.registerFactory({ name: 'dsh-atlas-dev.manager-shortcut', scope: 'root' } as never,
-        (() => createElement('button', shortcutSelector, 'Development Modular Improvement Plan')) as never)
+        (({ openPackage: open }: { openPackage?: typeof openPackage }) => createElement('button', {
+          ...shortcutSelector,
+          onClick: open && (() => open('@miorin/dsh-atlas-dev')),
+        }, 'Development Modular Improvement Plan')) as never)
     })
     const headingRow = renderer!.root.findByProps({ className: 'dsh-atlas-manager-heading-row' })
     const headingOrder = headingRow.findAll(node => node.type === 'h4' || node.props['data-test-dev-shortcut'] === '')
     assert.deepEqual(headingOrder.map(node => node.type), ['h4', 'button'])
     const headingActions = headingRow.findByProps({ className: 'dsh-atlas-manager-heading-actions' })
     assert.equal(headingActions.findAllByProps(shortcutSelector).length, 1)
+    assert.equal(headingActions.findByProps(shortcutSelector).props.onClick, undefined)
+
+    await act(async () => { setTargetKey!('modules') })
+    assert.equal(renderer!.root.findAllByProps({ 'data-atlas-panel': 'bundles' }).length, 1)
+    assert.deepEqual(renderer!.root.findByType('h2').children, ['dsh-atlas-atlas:selfBundle'])
+    renderer!.root.findByProps({ 'data-atlas-open': '@miorin/dsh-atlas-list' }).props.onClick()
+    renderer!.root.findByProps(shortcutSelector).props.onClick()
+    assert.deepEqual(openedFromTab, ['@miorin/dsh-atlas-list', '@miorin/dsh-atlas-dev'])
     await act(async () => { disposeShortcut!() })
     assert.equal(renderer!.root.findAllByProps(shortcutSelector).length, 0)
     const listAtlasToggle = renderer!.root.findByProps({ 'data-atlas-settings-toggle': '@miorin/dsh-atlas-list' })
@@ -981,10 +1040,11 @@ test('navigates to bundle detail pages and confirms uninstall with native Modal'
   }
 })
 
-test('gates plugins.bundle.config to view === page so summary returns null without mounting style or loading bundles', async () => {
+test('summary stays empty and the tab and detail panel share inventory refreshes until both close', async () => {
   const effects: Array<() => void> = []
   let listBundlesCalls = 0
   let fetchCalls = 0
+  let changed: () => void
   const originalFetch = globalThis.fetch
   globalThis.fetch = (async () => {
     fetchCalls += 1
@@ -1002,7 +1062,11 @@ test('gates plugins.bundle.config to view === page so summary returns null witho
           return { ok: true, value: [] }
         },
       },
-      $on: () => () => {},
+      $on(event: string, listener: () => void) {
+        assert.equal(event, 'plugin-manager/changed')
+        changed = listener
+        return () => {}
+      },
     },
     locale: {
       bind: () => (key: string) => key,
@@ -1021,8 +1085,10 @@ test('gates plugins.bundle.config to view === page so summary returns null witho
   })
 
   const Panel = slots.get('plugins.bundle.config')!
+  const Tab = slots.get('plugins.tab')!
   let summaryView: ReturnType<typeof create> | undefined
   let pageView: ReturnType<typeof create> | undefined
+  let tabView: ReturnType<typeof create> | undefined
   try {
     await act(async () => {
       summaryView = create(createElement(Panel as never, { view: 'summary', useRemoteAccess: () => true }))
@@ -1041,10 +1107,26 @@ test('gates plugins.bundle.config to view === page so summary returns null witho
     assert.equal(listBundlesCalls, 1)
     assert.equal(fetchCalls, 1)
     assert.ok(pageView!.root.findByProps({ 'data-atlas-panel': 'bundles' }))
+    await act(async () => {
+      tabView = create(createElement(Tab as never, { openPackage: () => {}, useRemoteAccess: () => true }))
+    })
+    assert.ok(tabView!.root.findByProps({ 'data-atlas-panel': 'bundles' }))
+    assert.deepEqual([listBundlesCalls, fetchCalls], [1, 1])
+    await act(async () => { changed() })
+    assert.deepEqual([listBundlesCalls, fetchCalls], [2, 2])
+    await act(async () => { pageView!.unmount() })
+    pageView = undefined
+    await act(async () => { changed() })
+    assert.deepEqual([listBundlesCalls, fetchCalls], [3, 3])
+    await act(async () => { tabView!.unmount() })
+    tabView = undefined
+    await act(async () => { changed() })
+    assert.deepEqual([listBundlesCalls, fetchCalls], [3, 3])
   } finally {
     globalThis.fetch = originalFetch
     if (summaryView !== undefined) act(() => summaryView.unmount())
     if (pageView !== undefined) act(() => pageView.unmount())
+    if (tabView !== undefined) act(() => tabView.unmount())
     for (const dispose of effects.reverse()) dispose()
   }
 })

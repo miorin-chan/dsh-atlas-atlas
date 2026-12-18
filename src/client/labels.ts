@@ -1,4 +1,5 @@
 const en = {
+  tab: 'Modules',
   uninstall: 'Uninstall',
   uninstallLabel: 'Uninstall {name}',
   uninstallConfirm: 'This removes the installation from the current profile. Local repository files are kept.',
@@ -81,6 +82,7 @@ export type AtlasLabelKey = keyof typeof en
 export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru', Record<AtlasLabelKey, string>> = {
   en,
   zh: {
+    tab: '模块',
     uninstall: '卸载',
     uninstallLabel: '卸载{name}',
     uninstallConfirm: '将从当前配置中卸载该成员。本地仓库文件会保留。',
@@ -158,6 +160,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     alignCancel: '取消',
   },
   ja: {
+    tab: 'モジュール',
     uninstall: 'アンインストール',
     uninstallLabel: '{name}をアンインストール',
     uninstallConfirm: '現在のプロファイルからインストールを削除します。ローカルリポジトリのファイルは保持されます。',
@@ -167,7 +170,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     uninstallUnavailable: 'このバンドルはここではアンインストールできません。',
     atlasBundles: 'モジュール型改善計画バンドル',
     otherAggregates: 'その他の集約バンドル',
-    selfBundle: 'モジュールのモジュール型改善計画',
+    selfBundle: 'モジュール型改善計画マネージャー',
     workspace: 'ワークスペースのモジュール型改善計画',
     session: 'セッションのモジュール型改善計画',
     list: 'リストのモジュール型改善計画',
@@ -235,6 +238,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     alignCancel: 'キャンセル',
   },
   de: {
+    tab: 'Module',
     uninstall: 'Deinstallieren',
     uninstallLabel: '{name} deinstallieren',
     uninstallConfirm: 'Entfernt die Installation aus dem aktuellen Profil. Lokale Repository-Dateien bleiben erhalten.',
@@ -244,7 +248,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     uninstallUnavailable: 'Dieses Bundle kann hier nicht mehr deinstalliert werden.',
     atlasBundles: 'Pakete des Modularen Verbesserungsplans',
     otherAggregates: 'Weitere installierte Sammel-Bundles',
-    selfBundle: 'Modularer Verbesserungsplan (Übersicht)',
+    selfBundle: 'Verwaltung des modularen Verbesserungsplans',
     workspace: 'Modularer Verbesserungsplan für den Arbeitsbereich',
     session: 'Modularer Verbesserungsplan für Sitzungen',
     list: 'Modularer Verbesserungsplan für Listen',
@@ -312,6 +316,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     alignCancel: 'Abbrechen',
   },
   es: {
+    tab: 'Módulos',
     uninstall: 'Desinstalar',
     uninstallLabel: 'Desinstalar {name}',
     uninstallConfirm: 'Elimina la instalación del perfil actual. Los archivos locales del repositorio se conservan.',
@@ -321,7 +326,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     uninstallUnavailable: 'Este paquete ya no puede desinstalarse aquí.',
     atlasBundles: 'Paquetes del Plan de mejora modular',
     otherAggregates: 'Otros paquetes agrupados instalados',
-    selfBundle: 'Plan de mejora modular (gestor)',
+    selfBundle: 'Gestor del plan de mejora modular',
     workspace: 'Plan de mejora modular del área de trabajo',
     session: 'Plan de mejora modular de la sesión',
     list: 'Plan de mejora modular de las listas',
@@ -389,6 +394,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     alignCancel: 'Cancelar',
   },
   fr: {
+    tab: 'Modules',
     uninstall: 'Désinstaller',
     uninstallLabel: 'Désinstaller {name}',
     uninstallConfirm: 'Supprime l’installation du profil actuel. Les dépôts locaux sont conservés.',
@@ -398,7 +404,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     uninstallUnavailable: 'Ce lot ne peut plus être désinstallé ici.',
     atlasBundles: 'Lots du Plan d’amélioration modulaire',
     otherAggregates: 'Autres lots agrégés installés',
-    selfBundle: 'Plan d’amélioration modulaire (gestionnaire)',
+    selfBundle: 'Gestionnaire du plan d’amélioration modulaire',
     workspace: 'Plan d’amélioration modulaire de l’espace de travail',
     session: 'Plan d’amélioration modulaire des sessions',
     list: 'Plan d’amélioration modulaire des listes',
@@ -466,6 +472,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     alignCancel: 'Annuler',
   },
   pt: {
+    tab: 'Módulos',
     uninstall: 'Desinstalar',
     uninstallLabel: 'Desinstalar {name}',
     uninstallConfirm: 'Remove a instalação do perfil atual. Os repositórios locais são mantidos.',
@@ -475,7 +482,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     uninstallUnavailable: 'Este pacote não pode mais ser desinstalado aqui.',
     atlasBundles: 'Pacotes do Plano de melhoria modular',
     otherAggregates: 'Outros pacotes agregados instalados',
-    selfBundle: 'Plano de melhoria modular (gerenciador)',
+    selfBundle: 'Gerenciador do plano de melhoria modular',
     workspace: 'Plano de melhoria modular do espaço de trabalho',
     session: 'Plano de melhoria modular da sessão',
     list: 'Plano de melhoria modular das listas',
@@ -543,6 +550,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     alignCancel: 'Cancelar',
   },
   ru: {
+    tab: 'Модули',
     uninstall: 'Удалить',
     uninstallLabel: 'Удалить {name}',
     uninstallConfirm: 'Удаляет пакет из текущего профиля. Файлы локального репозитория сохраняются.',
@@ -552,7 +560,7 @@ export const LABELS: Record<'en' | 'zh' | 'ja' | 'de' | 'es' | 'fr' | 'pt' | 'ru
     uninstallUnavailable: 'Этот пакет больше нельзя удалить здесь.',
     atlasBundles: 'Комплекты плана модульного улучшения',
     otherAggregates: 'Другие установленные сборки',
-    selfBundle: 'План модульного улучшения (менеджер)',
+    selfBundle: 'Управление планом модульного улучшения',
     workspace: 'План модульного улучшения рабочего пространства',
     session: 'План модульного улучшения сессии',
     list: 'План модульного улучшения списков',

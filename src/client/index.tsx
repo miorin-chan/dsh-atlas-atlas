@@ -3,7 +3,7 @@ import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { BundleInfo, ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import type { PluginConfigViewProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type { PluginTabProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import {
   Button,
   IconChevronRightOutlineRegular,
@@ -64,9 +64,10 @@ type ClientContext = Pick<Context, 'effect' | 'on'> & Partial<Pick<Context, 'get
   slots: SlotRegistry
   remote: ClientRemote
 }
-type PanelProps = PluginConfigViewProps
-  & Pick<PropsRuntime<typeof CONFIG_SLOT>, 'useRemoteAccess'>
+type TabNavigation = Pick<PluginTabProps, 'openPackage'>
+type PanelProps = Pick<PropsRuntime<typeof CONFIG_SLOT>, 'useRemoteAccess'>
   & Partial<PropsRenderFactories>
+  & Partial<TabNavigation>
 type Inventory = readonly BundleInfo[] | 'failed' | undefined
 type AlignmentStage =
   | { readonly kind: 'checking' }
@@ -203,7 +204,7 @@ async function fetchAtlasInstallSpec(atlas: Atlas, noMatchMessage: string): Prom
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotFactoryMap {
-    'dsh-atlas-dev.manager-shortcut': { scope: 'root' }
+    'dsh-atlas-dev.manager-shortcut': { scope: 'root'; props: Partial<TabNavigation> }
   }
   interface LocaleNamespaceMap {
     'dsh-atlas-atlas': AtlasLabelKey
@@ -216,7 +217,7 @@ export function apply(ctx: ClientContext): void {
   const listeners = new Set<() => void>()
   let snapshot: Snapshot = { inventory: undefined, discovered: [], notices: {} }
   let refreshId = 0
-  let observing = false
+  let observers = 0
   let disposed = false
 
   function update(change: Partial<Snapshot>): void {
@@ -431,11 +432,44 @@ export function apply(ctx: ClientContext): void {
     return expanded ? <CollapseAllIcon /> : <IconChevronsUpDownOutlineMedium size={14} aria-hidden />
   }
 
-  function OpenDetailsIcon() {
-    return <IconRightUpOutlineRegular size={12} aria-hidden />
+  function OpenDetailsButton({ packageName, displayName, openPackage }: TabNavigation & {
+    packageName: string
+    displayName: string
+  }) {
+    const label = t('openBundleDetails', { name: displayName })
+    return (
+      <Tooltip label={label} side="top" portal delayMs={200}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="dsh-atlas-detail-open"
+          data-atlas-open={packageName}
+          aria-label={label}
+          icon={<IconRightUpOutlineRegular size={12} aria-hidden />}
+          onClick={() => openPackage(packageName)}
+        />
+      </Tooltip>
+    )
   }
 
-  function AtlasPanel({ view, useRemoteAccess, renderFactorySlot }: PanelProps) {
+  function AtlasPage(props: PanelProps) {
+    useSyncExternalStore(subscribeLocale, localeSnapshot)
+    const title = t('selfBundle')
+    return (
+      <div>
+        <style>{CSS}</style>
+        {props.openPackage && (
+          <div className="dsh-atlas-manager-tab-heading">
+            <h2>{title}</h2>
+            <OpenDetailsButton packageName={PACKAGE} displayName={title} openPackage={props.openPackage} />
+          </div>
+        )}
+        <AtlasPanel {...props} />
+      </div>
+    )
+  }
+
+  function AtlasPanel({ useRemoteAccess, renderFactorySlot, openPackage }: PanelProps) {
     const canList = useRemoteAccess('pluginManager/listBundles')
     const canToggle = useRemoteAccess('pluginManager/setBundleEnabled')
     const canToggleMembers = useRemoteAccess('pluginManager/setPluginEnabled')
@@ -457,7 +491,6 @@ export function apply(ctx: ClientContext): void {
       alignPlan,
       alignNotice,
     } = useSyncExternalStore(subscribe, () => snapshot)
-    useSyncExternalStore(subscribeLocale, localeSnapshot)
     const listId = useId()
 
     const otherAggregates = discovered.filter(item => !OFFICIAL_ATLAS_SET.has(item.packageName))
@@ -466,13 +499,12 @@ export function apply(ctx: ClientContext): void {
       ...otherAggregates.map(item => item.packageName),
     ]
     const settingsByPackage = useAggregateSettingsMap(ctx.slots, trackedPackages)
-    const canNavigate = typeof getPluginNavigation()?.openBundle === 'function'
+    const canNavigate = openPackage !== undefined || typeof getPluginNavigation()?.openBundle === 'function'
 
     useEffect(() => {
       if (!canList) return
-      observing = true
-      void refresh()
-      return () => { observing = false }
+      if (++observers === 1) void refresh()
+      return () => { observers -= 1 }
     }, [canList])
 
     if (!canList) return <p className="dsh-atlas-manager-status">{t('readDenied')}</p>
@@ -541,7 +573,7 @@ export function apply(ctx: ClientContext): void {
       .filter((entry): entry is { discovered: DiscoveredAggregate; bundle: BundleInfo } =>
         entry.bundle !== undefined && entry.bundle.installed)
 
-    const openBundle = (packageName: string) => { getPluginNavigation()?.openBundle(packageName) }
+    const openBundle = openPackage ?? ((packageName: string) => { getPluginNavigation()?.openBundle(packageName) })
     const expandablePackages = typeof renderFactorySlot === 'function'
       ? [
         ...ATLASES.map(atlas => {
@@ -616,17 +648,7 @@ export function apply(ctx: ClientContext): void {
           <span>{displayName}</span>
         )}
         {canOpenBundle && (
-          <Tooltip label={t('openBundleDetails', { name: displayName })} side="top" portal delayMs={200}>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="dsh-atlas-detail-open"
-              data-atlas-open={packageName}
-              aria-label={t('openBundleDetails', { name: displayName })}
-              icon={<OpenDetailsIcon />}
-              onClick={() => openBundle(packageName)}
-            />
-          </Tooltip>
+          <OpenDetailsButton packageName={packageName} displayName={displayName} openPackage={openBundle} />
         )}
       </>
     )
@@ -648,8 +670,10 @@ export function apply(ctx: ClientContext): void {
               />
             </Tooltip>
           )}
-          {view === 'page' && renderFactorySlot !== undefined && (
-            <div className="dsh-atlas-manager-heading-actions">{renderFactorySlot(DEV_SHORTCUT_FACTORY, {})}</div>
+          {renderFactorySlot !== undefined && (
+            <div className="dsh-atlas-manager-heading-actions">
+              {renderFactorySlot(DEV_SHORTCUT_FACTORY, openPackage ? { openPackage } : {})}
+            </div>
           )}
         </div>
         <div className="dsh-atlas-align-bar" data-atlas-alignment-bar="">
@@ -1025,25 +1049,27 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, LABELS), `${NS}: locale`)
   ctx.effect(() => {
     const refreshIfObserved = () => {
-      if (observing) void refresh()
+      if (observers > 0) void refresh()
     }
     const changed = ctx.remote.$on('plugin-manager/changed', refreshIfObserved)
     const reset = ctx.on('connection/reset', refreshIfObserved)
-    const panel = ctx.slots.inject(CONFIG_SLOT, () => ctx.slots.register({ name: CONFIG_SLOT, key: PACKAGE }, (props: PanelProps) => {
-      if (props.view !== 'page') return null
-      return (
-        <>
-          <style>{CSS}</style>
-          <AtlasPanel {...props} />
-        </>
-      )
-    }))
+    const panel = ctx.slots.inject(CONFIG_SLOT, () => ctx.slots.register(
+      { name: CONFIG_SLOT, key: PACKAGE },
+      ({ view, useRemoteAccess, renderFactorySlot }) => view === 'page'
+        ? <AtlasPage useRemoteAccess={useRemoteAccess} renderFactorySlot={renderFactorySlot} />
+        : null,
+    ))
+    const tab = ctx.slots.inject('plugins.tab', () => ctx.slots.register(
+      { name: 'plugins.tab', id: NS, order: -900, label: () => t('tab') },
+      AtlasPage,
+    ))
 
     return () => {
       disposed = true
+      tab()
       panel()
       reset()
       changed()
     }
-  }, `${NS}: detail panel`)
+  }, `${NS}: modules tab and detail panel`)
 }
