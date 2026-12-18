@@ -454,7 +454,7 @@ test('combines status filters and search, refreshes after changes and never gues
   let view: ReturnType<typeof create> | undefined
   try {
     await act(async () => { view = create(panel(false)) })
-    const button = (value: string) => view!.root.find(node => node.type === 'button' && node.props['data-atlas-filter'] === value)
+    const button = (value: string) => view!.root.find(node => node.type === 'button' && node.props['data-search-filter'] === value)
     const select = (value: string) => act(async () => button(value).props.onClick())
     const input = () => view!.root.findByType('input')
     const search = (value: string) => act(async () => input().props.onChange({ currentTarget: { value } }))
@@ -1661,7 +1661,7 @@ test('blocks an incompatible install and keeps activation conflicts visible afte
     assert.ok(runtimeRow.findByProps({ 'data-atlas-status': 'installFailed' }))
     assert.ok(runtimeRow.findAllByType('code').some(node => node.children.includes('alignSkipNoMatch')))
     const filter = (value: string) => act(async () => view!.root.find(node =>
-      node.type === 'button' && node.props['data-atlas-filter'] === value).props.onClick())
+      node.type === 'button' && node.props['data-search-filter'] === value).props.onClick())
     await filter('notInstalled')
     await act(async () => view!.root.findByType('input').props.onChange({ currentTarget: { value: 'ios-top-clearance' } }))
     assert.ok(view!.root.findByProps({ 'data-atlas-filtered-notice': 'runtime' }).findByType('code').children.includes('alignSkipNoMatch'))

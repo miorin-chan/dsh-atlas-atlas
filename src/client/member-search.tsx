@@ -3,11 +3,13 @@ import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { Button, IconCloseOutlineRegular, IconSearchOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ATLAS_BUNDLES, type Atlas, type DiscoveredAggregate } from '../lib/atlas.js'
-import { indexBundle, MEMBER_FILTERS, searchBundles, type MemberHit, type MemberStateFilter, type MemberStates } from '../lib/search.js'
+import { indexBundle, searchBundles, type MemberHit, type MemberStates } from '../lib/search.js'
 import { describeMatch } from '../lib/search-match.js'
+import type { SearchFilter } from '../lib/search-state.js'
 import { LABELS, type AtlasLabelKey } from './labels.js'
 import { useFactoryHighlights } from './match-highlights.js'
 import { marked, MatchReasons, type ReasonLabel } from './search-evidence.js'
+import { SearchFilters } from './search-filters.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
 
 const themes = Object.keys(ATLAS_BUNDLES) as Atlas[]
@@ -17,7 +19,7 @@ export function useMemberSearch(
   readStates?: () => Promise<MemberStates>,
 ) {
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<MemberStateFilter>('all')
+  const [filter, setFilter] = useState<SearchFilter>('all')
   const [states, setStates] = useState<MemberStates | 'failed'>()
   const [retry, setRetry] = useState(0)
   const [overrides, setOverrides] = useState<Readonly<Record<string, boolean>>>({})
@@ -64,7 +66,7 @@ export function useMemberSearch(
       setStates(undefined)
       setRetry(n => n + 1)
     },
-    select(value: MemberStateFilter) {
+    select(value: SearchFilter) {
       if (value === filter) return
       setFilter(value)
       setOverrides({})
@@ -127,12 +129,7 @@ export function MemberSearch({ search, t }: {
         )}
       </div>
       <div className="dsh-atlas-search-options">
-        <div className="dsh-atlas-filters" role="group" aria-label={t('stateFilter')}>
-          {MEMBER_FILTERS.map(value => (
-            <Button key={value} variant="ghost" size="sm" data-atlas-filter={value}
-              aria-pressed={filter === value} onClick={() => search.select(value)}>{t(value)}</Button>
-          ))}
-        </div>
+        <SearchFilters value={filter} onChange={search.select} t={t} />
         <div className="dsh-atlas-search-status" role="status" aria-atomic="true">
           {summary}{stateNotice && `${summary ? ' · ' : ''}${t(stateNotice)}`}
         </div>

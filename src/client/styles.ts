@@ -1,3 +1,5 @@
+import { SEARCH_FILTER_CSS } from './search-filters.js'
+
 // Inward chevron icon mirrors IconChevronsUpDownOutlineMedium from @deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5.
 // Danger button overrides follow .danger in @deepseek-ai/dsh-client-ui-plugin-manager@0.2.2-rc.5. See THIRD-PARTY-NOTICES.md.
 export const CSS = `
@@ -119,25 +121,13 @@ export const CSS = `
   padding: 0;
   color: var(--dsw-alias-label-secondary);
 }
-.dsh-atlas-search-options, .dsh-atlas-filters {
+${SEARCH_FILTER_CSS}
+.dsh-atlas-search-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-}
-.dsh-atlas-search-options {
+  gap: 4px 12px;
   margin-top: 8px;
-  column-gap: 12px;
-}
-.dsh-atlas-filters button[data-atlas-filter] {
-  padding-inline: 9px;
-  color: var(--dsw-alias-label-secondary);
-}
-.dsh-atlas-filters button[data-atlas-filter][aria-pressed=true] {
-  color: var(--dsw-alias-label-primary);
-  font-weight: 600;
-  background: var(--dsw-alias-interactive-bg-active);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
 }
 .dsh-atlas-search-status {
   color: var(--dsw-alias-label-secondary);

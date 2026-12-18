@@ -65,8 +65,9 @@
 ## 搜索子插件
 
 [搜索逻辑](../src/lib/search.ts)使用当前清单里的多语言标题、功能说明、模块名与行 ID。
-与独立搜索页共用[功能别称和原文定位](../src/lib/search-match.ts)及[匹配说明](../src/client/search-evidence.tsx)，
-由工作区 TypeScript 基座同步，两个插件均可独立构建。
+与独立搜索页共用[功能别称和原文定位](../src/lib/search-match.ts)、[匹配说明](../src/client/search-evidence.tsx)、
+[成员状态判断](../src/lib/search-state.ts)及[筛选按钮](../src/client/search-filters.tsx)。
+这些源码由工作区 TypeScript 基座同步，两个插件均可独立构建。
 空格分隔的词可以分别匹配包名与同一子插件的不同字段。
 中文短语也可匹配说明中分开的词，如「文件预览」。
 搜索在客户端完成，不向注册表发送查询。

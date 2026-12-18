@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ATLAS_BUNDLES, type Atlas } from '../lib/atlas.js'
-import { indexBundle, searchBundles, type MemberStateFilter } from '../lib/search.js'
+import { indexBundle, searchBundles } from '../lib/search.js'
+import type { SearchFilter } from '../lib/search-state.js'
 import { describeMatch, type TextRange } from '../lib/search-match.js'
 import { LABELS } from '../src/client/labels.ts'
 import { MEMBER_CATALOG } from '../src/client/member-catalog.ts'
@@ -114,7 +115,7 @@ test('intersects keywords with individual entry states, disabled bundles and the
   const offline = indexBundle('mobile', {}, undefined, MEMBER_CATALOG.mobile)
   const index = [live, installed, offline]
   const states = new Map([['p1', true], ['p2', false], ['paper', true]])
-  const hits = (filter: MemberStateFilter, query = '') => [...searchBundles(index, query, filter, states)!.values()]
+  const hits = (filter: SearchFilter, query = '') => [...searchBundles(index, query, filter, states)!.values()]
     .flatMap(group => group.members.map(hit => hit.row.rowId ?? hit.row.moduleName))
   assert.deepEqual(hits('enabled'), ['a'])
   assert.deepEqual(hits('disabled'), ['b', 'paper', 'second', 'third'])

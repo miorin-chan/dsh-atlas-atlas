@@ -1,10 +1,9 @@
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import { aliasesFor, combine, fields, matchParts, searchTerms, type Match } from './search-match.js'
+import { memberState, type SearchFilter, type SearchState } from './search-state.js'
 
 type BundleRow = BundleInfo['rows'][number]
 export type SearchMember = Pick<BundleRow, 'moduleName' | 'meta' | 'entryId'> & { readonly rowId?: string }
-export const MEMBER_FILTERS = ['all', 'enabled', 'disabled', 'notInstalled'] as const
-export type MemberStateFilter = typeof MEMBER_FILTERS[number]
 export type MemberStates = ReadonlyMap<string, boolean>
 
 export type MemberHit = Match & { row: SearchMember }
@@ -36,23 +35,14 @@ export function indexBundle(
 
 type Group = ReturnType<typeof indexBundle>
 
-// An installed, deselected bundle keeps its saved member choices, but none of them is on.
-// Within a selected bundle only the specific loader entry can tell us the switch state.
-function memberState(group: Group, row: SearchMember, states?: MemberStates): Exclude<MemberStateFilter, 'all'> | undefined {
-  if (!group.installed) return 'notInstalled'
-  if (!group.enabled) return 'disabled'
-  const enabled = row.entryId && states?.get(row.entryId)
-  if (typeof enabled !== 'boolean') return undefined
-  return enabled ? 'enabled' : 'disabled'
-}
-
 export function searchBundles(
-  index: readonly Group[], query: string, filter: MemberStateFilter = 'all', states?: MemberStates,
+  index: readonly Group[], query: string, filter: SearchFilter = 'all', states?: MemberStates,
 ) {
   const terms = searchTerms(query)
   if (!terms.length && filter === 'all') return undefined
   const results = new Map<string, GroupHit>()
   for (const group of index) {
+    const parent: SearchState = !group.installed ? 'notInstalled' : group.enabled ? 'enabled' : 'disabled'
     const memberTerms = terms.filter(term => !matchParts(group.title, term))
     // An exact bundle name scopes a state filter to that bundle. A description alone should
     // never make an empty bundle (or a sibling in the wrong state) appear in filtered results.
@@ -60,7 +50,7 @@ export function searchBundles(
       (source.kind === 'title' || source.kind === 'identifier') && source.key === terms.join(''))
     const required = memberTerms.length || wholeBundle ? memberTerms : terms
     const members = group.members
-      .filter(({ row }) => filter === 'all' || memberState(group, row, states) === filter)
+      .filter(({ row }) => filter === 'all' || memberState(parent, row.entryId ? states?.get(row.entryId) : undefined) === filter)
       .filter(member => required.every(term => matchParts(member.text, term)))
       .map(({ row, sources }) => ({ row, sources, terms: required }))
     if (members.length || (filter === 'all' && (!memberTerms.length || group.description.includes(memberTerms.join(''))))) {
