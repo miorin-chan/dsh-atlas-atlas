@@ -397,6 +397,7 @@ ${AGG} .dsh-aggregate-member-icon { align-self: center; inline-size: 36px; block
 ${AGG} .dsh-aggregate-member-icon > img, ${AGG} .dsh-aggregate-member-icon > svg { inline-size: 22px; block-size: 22px; border-radius: 4px; }
 ${AGG} .dsh-aggregate-member-head { font-size: 14px; line-height: 20px; }
 ${AGG} .dsh-aggregate-member-toggle { padding: 1px 6px; margin: -1px 0 -1px -6px; }
+${AGG} .dsh-aggregate-member-toggle > .dsh-aggregate-chevron { order: 1; }
 ${AGG} .dsh-aggregate-member-settings { margin: 6px 0 4px 48px; padding: 2px 0; border-left: 0; background: transparent; }
 @container (max-width: 520px) {
   ${AGG} .dsh-aggregate-member-settings { margin-left: 16px; }

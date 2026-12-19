@@ -676,9 +676,9 @@ export function apply(ctx: ClientContext): void {
             aria-controls={settingsBodyId}
             onClick={() => toggleExpanded(packageName)}
           >
-            <ChevronArrow className="dsh-atlas-chevron" />
             <span>{title}</span>
             {memberCount !== undefined && <span className="dsh-atlas-section-count">{memberCount}</span>}
+            <ChevronArrow className="dsh-atlas-chevron" />
           </button>
         ) : (
           <span>{title}</span>
