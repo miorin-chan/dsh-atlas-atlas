@@ -240,13 +240,13 @@ ${SEARCH_FILTER_CSS}
 .dsh-atlas-manager-row {
   display: grid;
   gap: 0;
-  padding: 14px 0;
+  padding: 12px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 .dsh-atlas-manager-row:last-child { border-bottom: 0; }
 .dsh-atlas-manager-row-main {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
 }
@@ -255,10 +255,10 @@ ${SEARCH_FILTER_CSS}
   display: grid;
   place-items: center;
   align-self: center;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 10px;
+  border-radius: 9px;
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
   transition: opacity 120ms ease, border-color 120ms ease, background-color 120ms ease;
 }
@@ -378,7 +378,7 @@ ${SEARCH_FILTER_CSS}
   opacity: 1;
 }
 .dsh-atlas-settings-body {
-  margin: 10px 0 4px 19px;
+  margin: 8px 0 4px 17px;
   padding: 0 0 0 16px;
   border-left: 1.5px solid var(--dsw-alias-border-l2);
   min-width: 0;
@@ -391,12 +391,13 @@ ${SEARCH_FILTER_CSS}
 }
 /* Compatibility bridge while installed Atlas bundles or members still inline 0.1.1 runtimes; remove after they rebuild. */
 ${AGG} { container-type: inline-size; }
-${AGG} .dsh-aggregate-member-row { border-bottom-width: 0.5px; }
-${AGG} .dsh-aggregate-member-icon { align-self: center; }
-${AGG} .dsh-aggregate-member-head { line-height: 18px; }
+${AGG} .dsh-aggregate-member-row { padding: 10px 0; border-bottom-width: 0.5px; }
+${AGG} .dsh-aggregate-member-main { grid-template-columns: 36px minmax(0, 1fr) auto; gap: 8px 12px; }
+${AGG} .dsh-aggregate-member-icon { align-self: center; inline-size: 36px; block-size: 36px; border-color: var(--dsw-alias-border-l2); border-radius: 9px; background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent); }
+${AGG} .dsh-aggregate-member-icon > img, ${AGG} .dsh-aggregate-member-icon > svg { inline-size: 22px; block-size: 22px; border-radius: 4px; }
+${AGG} .dsh-aggregate-member-head { font-size: 14px; line-height: 20px; }
 ${AGG} .dsh-aggregate-member-toggle { padding: 1px 6px; margin: -1px 0 -1px -6px; }
-${AGG} .dsh-aggregate-member-desc { line-height: 16px; }
-${AGG} .dsh-aggregate-member-settings { margin: 6px 0 4px 36px; padding: 2px 0; border-left: 0; background: transparent; }
+${AGG} .dsh-aggregate-member-settings { margin: 6px 0 4px 48px; padding: 2px 0; border-left: 0; background: transparent; }
 @container (max-width: 520px) {
   ${AGG} .dsh-aggregate-member-settings { margin-left: 16px; }
 }
