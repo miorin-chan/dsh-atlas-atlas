@@ -44,8 +44,9 @@ The **Atlas Modular Improvement Plan** lists all nine official bundles in canoni
 with **Workspace Modular Improvement Plan** expanded to show its five member switches.
 English docs show the English interface; [README.zh.md](README.zh.md) shows the Chinese interface.
 
-![Atlas Modular Improvement Plan with Workspace Modular Improvement Plan expanded to show five member switches](docs/assets/screenshots/main-en-light.png)
-
-[Main view in dark mode](docs/assets/screenshots/main-en-dark.png)
+<picture> <source media="(prefers-color-scheme: dark)"
+srcset="docs/assets/screenshots/main-en-dark.png"> <img width="798"
+alt="Atlas Modular Improvement Plan with Workspace Modular Improvement Plan expanded to show five member switches"
+src="docs/assets/screenshots/main-en-light.png"> </picture>
 
 [Development and verification](docs/README.md)

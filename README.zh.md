@@ -34,8 +34,7 @@ DSH 在首次开启尚未安装的成员包时会从 npm 公共 registry 安装�
 
 「模块模块化改良计划」按规范顺序展示全部九个主题包，并展开了「工作区模块化改良计划」以显示其五个成员插件的开关。
 
-![模块模块化改良计划展开工作区模块化改良计划后显示五个成员插件的开关](docs/assets/screenshots/main-light.png)
-
-[深色模式主图](docs/assets/screenshots/main-dark.png)
+<picture> <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/main-dark.png"> <img
+width="798" alt="模块模块化改良计划展开工作区模块化改良计划后显示五个成员插件的开关" src="docs/assets/screenshots/main-light.png"> </picture>
 
 [开发与验证](docs/README.md)
