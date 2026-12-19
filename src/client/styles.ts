@@ -396,22 +396,26 @@ ${AGG} .dsh-aggregate-member-icon { align-self: center; }
 ${AGG} .dsh-aggregate-member-head { line-height: 18px; }
 ${AGG} .dsh-aggregate-member-toggle { padding: 1px 6px; margin: -1px 0 -1px -6px; }
 ${AGG} .dsh-aggregate-member-desc { line-height: 16px; }
-${AGG} .dsh-aggregate-member-settings { margin: 8px 0 4px 36px; padding: 6px 14px; border-left: 0; border-radius: var(--dsw-radius-lg, 10px); background: var(--dsw-alias-bg-module-platform); }
+${AGG} .dsh-aggregate-member-settings { margin: 6px 0 4px 36px; padding: 2px 0; border-left: 0; background: transparent; }
 @container (max-width: 520px) {
-  ${AGG} .dsh-aggregate-member-settings { margin-left: 0; padding: 6px 12px; }
+  ${AGG} .dsh-aggregate-member-settings { margin-left: 16px; }
 }
 ${KNOBS} .knobs-heading { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
-${KNOBS} .knobs-row { gap: 8px 12px; padding: 8px 0; }
-${KNOBS} .knobs-icon { height: 18px; margin-top: 0; color: var(--dsw-alias-label-tertiary); }
-${KNOBS} .knobs-icon > svg { width: 14px; height: 14px; }
-${KNOBS} .knobs-title { font-size: 12.5px; line-height: 18px; }
+${KNOBS} .knobs-item + .knobs-item { border-top: 0; }
+${KNOBS} .knobs-row { gap: 8px 12px; padding: 6px 0; }
+${KNOBS} .knobs-icon { display: none; }
+${KNOBS} .knobs-title { font-size: 12.5px; line-height: 18px; font-weight: 450; color: var(--dsw-alias-label-secondary); }
 ${KNOBS} .knobs-desc, ${KNOBS} .knobs-preview, ${KNOBS} .knobs-feedback { font-size: 11.5px; line-height: 16px; }
+${KNOBS} .knobs-control [role='switch'] { transform: scale(0.88); opacity: 0.85; }
 ${KNOBS} .knobs-control [role='tablist'] > button[role='tab'] { height: 22px; padding: 0 10px; font-size: 12px; line-height: 18px; }
 ${KNOBS} .knobs-control :has(> input), ${KNOBS} .knobs-reset-button { height: 28px; }
 ${KNOBS} .knobs-reset-button { width: 28px; }
 ${KNOBS} .knobs-control input { font-size: 12.5px; line-height: 18px; }
 @media (pointer: coarse) {
   ${KNOBS} .knobs-control input { font-size: 16px; }
+}
+@container (max-width: 520px) {
+  ${KNOBS} .knobs-row > .knobs-control { padding-inline-start: 0; }
 }
 .dsh-atlas-manager-status {
   font-size: 12px;

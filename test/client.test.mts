@@ -1243,7 +1243,7 @@ test('navigates to bundle detail pages and confirms uninstall with native Modal'
     assert.match(panelStyleText, /@media \(hover: hover\)[\s\S]*\.dsh-atlas-manager-danger:hover:not\(:disabled\)/)
     assert.match(panelStyleText, /\[data-atlas-manager\]\s*\{[\s\S]*container-type:\s*inline-size/)
     assert.match(panelStyleText, /@container \(max-width: 520px\)[\s\S]*\.dsh-atlas-settings-body/)
-    assert.match(panelStyleText, /\[data-atlas-settings-body\] \[data-dsh-aggregate-config\] \.dsh-aggregate-member-settings[\s\S]*--dsw-alias-bg-module-platform/)
+    assert.match(panelStyleText, /\[data-atlas-settings-body\] \[data-dsh-aggregate-config\] \.dsh-aggregate-member-settings[\s\S]*background:\s*transparent/)
     assert.match(panelStyleText, /\[data-atlas-settings-body\] \[data-dsh-aggregate-member\] \[data-knobs-scope\] \.knobs-control \[role='tablist'\] > button\[role='tab'\]/)
     assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
     const trashBtn = view!.root.findByProps({ className: 'dsh-atlas-manager-trash' })
