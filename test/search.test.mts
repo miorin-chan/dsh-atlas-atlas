@@ -61,6 +61,7 @@ test('covers each official bundle offline, including nonliteral feature names, w
   }
   for (const [query, id] of [
     ['文件预览', 'preview-file-navigation'], ['撤回消息', 'session-rewind'], ['新会话自动置顶', 'auto-pin-session'],
+    ['切换智能体预设', 'agent-preset-switch'], ['/agent-preset-switch', 'agent-preset-switch'],
     ['未发送 铅笔', 'session-draft'], ['git diff', 'repo-atelier'], ['便签', 'sideby-note'],
     ['侧边栏快捷键', 'sidebar-shortcut-swap'], ['默认页签', 'plugin-entry'], ['顶部留白', 'ios-top-clearance'],
     ['tmux', 'byo-service-hosts'], ['会话列表视图 需关注', 'session-list-toggle'],
