@@ -1,5 +1,8 @@
 import { SEARCH_FILTER_CSS } from './search-filters.js'
 
+const AGG = '[data-atlas-settings-body] [data-dsh-aggregate-config]'
+const KNOBS = '[data-atlas-settings-body] [data-dsh-aggregate-member] [data-knobs-scope]'
+
 // Inward chevron icon mirrors IconChevronsUpDownOutlineMedium from @deepseek-ai/dsh-client-ui-primitives@0.2.2-rc.5.
 // Danger button overrides follow .danger in @deepseek-ai/dsh-client-ui-plugin-manager@0.2.2-rc.5. See THIRD-PARTY-NOTICES.md.
 export const CSS = `
@@ -237,13 +240,13 @@ ${SEARCH_FILTER_CSS}
 .dsh-atlas-manager-row {
   display: grid;
   gap: 0;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  padding: 14px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 .dsh-atlas-manager-row:last-child { border-bottom: 0; }
 .dsh-atlas-manager-row-main {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
 }
@@ -252,10 +255,10 @@ ${SEARCH_FILTER_CSS}
   display: grid;
   place-items: center;
   align-self: center;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 9px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent);
   transition: opacity 120ms ease, border-color 120ms ease, background-color 120ms ease;
 }
@@ -375,8 +378,8 @@ ${SEARCH_FILTER_CSS}
   opacity: 1;
 }
 .dsh-atlas-settings-body {
-  margin: 4px 0 2px 17px;
-  padding: 0 0 0 14px;
+  margin: 10px 0 4px 19px;
+  padding: 0 0 0 16px;
   border-left: 1.5px solid var(--dsw-alias-border-l2);
   min-width: 0;
 }
@@ -385,6 +388,30 @@ ${SEARCH_FILTER_CSS}
     margin-left: 8px;
     padding-left: 10px;
   }
+}
+/* Compatibility bridge while installed Atlas bundles or members still inline 0.1.1 runtimes; remove after they rebuild. */
+${AGG} { container-type: inline-size; }
+${AGG} .dsh-aggregate-member-row { border-bottom-width: 0.5px; }
+${AGG} .dsh-aggregate-member-icon { align-self: center; }
+${AGG} .dsh-aggregate-member-head { line-height: 18px; }
+${AGG} .dsh-aggregate-member-toggle { padding: 1px 6px; margin: -1px 0 -1px -6px; }
+${AGG} .dsh-aggregate-member-desc { line-height: 16px; }
+${AGG} .dsh-aggregate-member-settings { margin: 8px 0 4px 36px; padding: 6px 14px; border-left: 0; border-radius: var(--dsw-radius-lg, 10px); background: var(--dsw-alias-bg-module-platform); }
+@container (max-width: 520px) {
+  ${AGG} .dsh-aggregate-member-settings { margin-left: 0; padding: 6px 12px; }
+}
+${KNOBS} .knobs-heading { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+${KNOBS} .knobs-row { gap: 8px 12px; padding: 8px 0; }
+${KNOBS} .knobs-icon { height: 18px; margin-top: 0; color: var(--dsw-alias-label-tertiary); }
+${KNOBS} .knobs-icon > svg { width: 14px; height: 14px; }
+${KNOBS} .knobs-title { font-size: 12.5px; line-height: 18px; }
+${KNOBS} .knobs-desc, ${KNOBS} .knobs-preview, ${KNOBS} .knobs-feedback { font-size: 11.5px; line-height: 16px; }
+${KNOBS} .knobs-control [role='tablist'] > button[role='tab'] { height: 22px; padding: 0 10px; font-size: 12px; line-height: 18px; }
+${KNOBS} .knobs-control :has(> input), ${KNOBS} .knobs-reset-button { height: 28px; }
+${KNOBS} .knobs-reset-button { width: 28px; }
+${KNOBS} .knobs-control input { font-size: 12.5px; line-height: 18px; }
+@media (pointer: coarse) {
+  ${KNOBS} .knobs-control input { font-size: 16px; }
 }
 .dsh-atlas-manager-status {
   font-size: 12px;
