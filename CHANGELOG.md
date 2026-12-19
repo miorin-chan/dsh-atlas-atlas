@@ -1,5 +1,11 @@
 # 版本日志
 
+## 0.2.10 — 2026-12-19
+
+- 更新内置搜索目录与功能别称，覆盖新增成员（`dsh-approval-inbox`、`dsh-mobile-composer-focus`、
+  `dsh-workspace-after-archive`）与更名后的预设切换器（`dsh-agent-preset-switch`），并刷新成员描述。
+- 同步更新内置 `@miorin/dsh-atlas-profile@0.1.3`。
+
 ## 0.2.9 — 2026-12-18
 
 - 新增「语音模块化改良计划」（`@miorin/dsh-atlas-voice`）开关，排在「运行时模块化改良计划」之后，可安装、
