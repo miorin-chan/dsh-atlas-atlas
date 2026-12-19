@@ -65,6 +65,7 @@ test('covers each official bundle offline, including nonliteral feature names, w
     ['未发送 铅笔', 'session-draft'], ['git diff', 'repo-atelier'], ['便签', 'sideby-note'],
     ['侧边栏快捷键', 'sidebar-shortcut-swap'], ['默认页签', 'plugin-entry'], ['顶部留白', 'ios-top-clearance'],
     ['tmux', 'byo-service-hosts'], ['会话列表视图 需关注', 'session-list-toggle'],
+    ['审批收件箱', 'approval-inbox'], ['取消自动聚焦', 'mobile-composer-focus'],
     ['语音输入', 'qwen3-asr'], ['口述整理', 'dictation-refine'],
   ]) {
     const hits = [...searchBundles(index, query)!.values()].flatMap(group => group.members)
@@ -121,7 +122,7 @@ test('intersects keywords with individual entry states, disabled bundles and the
     .flatMap(group => group.members.map(hit => hit.row.rowId ?? hit.row.moduleName))
   assert.deepEqual(hits('enabled'), ['a'])
   assert.deepEqual(hits('disabled'), ['b', 'paper', 'second', 'third'])
-  assert.deepEqual(hits('notInstalled'), ['@miorin/dsh-swipe-back', '@miorin/dsh-ios-top-clearance'])
+  assert.deepEqual(hits('notInstalled'), ['@miorin/dsh-swipe-back', '@miorin/dsh-ios-top-clearance', '@miorin/dsh-mobile-composer-focus'])
   assert.deepEqual(hits('enabled', '撤回消息'), ['a'])
   assert.deepEqual(hits('disabled', '撤回消息'), [])
   assert.deepEqual(hits('disabled', 'Mixed Tools'), ['b'])
