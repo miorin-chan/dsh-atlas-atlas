@@ -1241,6 +1241,8 @@ test('navigates to bundle detail pages and confirms uninstall with native Modal'
     const panelStyleText = String(view!.root.findByType('style').children[0] ?? '')
     assert.doesNotMatch(panelStyleText, /--dsw-alias-brand-primary/)
     assert.match(panelStyleText, /@media \(hover: hover\)[\s\S]*\.dsh-atlas-manager-danger:hover:not\(:disabled\)/)
+    assert.match(panelStyleText, /\[data-atlas-manager\]\s*\{[\s\S]*container-type:\s*inline-size/)
+    assert.match(panelStyleText, /@container \(max-width: 520px\)[\s\S]*\.dsh-atlas-settings-body/)
     assert.equal(view!.root.findAllByProps({ 'data-primitive-modal': '' }).length, 0)
     const trashBtn = view!.root.findByProps({ className: 'dsh-atlas-manager-trash' })
     await act(async () => { trashBtn.props.onClick() })

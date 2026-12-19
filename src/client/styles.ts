@@ -136,6 +136,10 @@ ${SEARCH_FILTER_CSS}
   font-variant-numeric: tabular-nums;
 }
 .dsh-atlas-search-status:empty { position: absolute; }
+[data-atlas-manager] {
+  container-type: inline-size;
+  min-width: 0;
+}
 [data-atlas-manager] .dsh-search-mark, [data-atlas-settings-body] ::highlight(dsh-atlas-match) {
   background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent);
   color: var(--dsw-alias-label-primary);
@@ -233,7 +237,7 @@ ${SEARCH_FILTER_CSS}
 .dsh-atlas-manager-row {
   display: grid;
   gap: 0;
-  padding: 10px 0;
+  padding: 12px 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 .dsh-atlas-manager-row:last-child { border-bottom: 0; }
@@ -371,15 +375,15 @@ ${SEARCH_FILTER_CSS}
   opacity: 1;
 }
 .dsh-atlas-settings-body {
-  margin: 6px 0 4px 17px;
-  padding: 2px 0 2px 18px;
+  margin: 4px 0 2px 17px;
+  padding: 0 0 0 14px;
   border-left: 1.5px solid var(--dsw-alias-border-l2);
   min-width: 0;
 }
-@media (max-width: 520px) {
+@container (max-width: 520px) {
   .dsh-atlas-settings-body {
     margin-left: 8px;
-    padding-left: 12px;
+    padding-left: 10px;
   }
 }
 .dsh-atlas-manager-status {
