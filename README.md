@@ -45,7 +45,7 @@ with **Workspace Modular Improvement Plan** expanded to show its five member swi
 English docs show the English interface; [README.zh.md](README.zh.md) shows the Chinese interface.
 
 <picture> <source media="(prefers-color-scheme: dark)"
-srcset="docs/assets/screenshots/main-en-dark.png"> <img width="798"
+srcset="docs/assets/screenshots/main-en-dark.png"> <img width="800"
 alt="Atlas Modular Improvement Plan with Workspace Modular Improvement Plan expanded to show five member switches"
 src="docs/assets/screenshots/main-en-light.png"> </picture>
 
