@@ -40,13 +40,12 @@ in a developer profile.
 
 ## Screenshots
 
-The **Atlas Modular Improvement Plan** lists the official bundles in canonical order (captured
-before adding the **Runtime** and **Voice** rows, showing the first seven bundles with four enabled)
-and **Workspace Modular Improvement Plan** expanded to show its four member switches.
-The screenshots show the Chinese UI.
+The **Atlas Modular Improvement Plan** lists all nine official bundles in canonical order,
+with **Workspace Modular Improvement Plan** expanded to show its five member switches.
+English docs show the English interface; [README.zh.md](README.zh.md) shows the Chinese interface.
 
-![Atlas Modular Improvement Plan with Workspace Modular Improvement Plan expanded to show four member switches](docs/assets/screenshots/main-light.png)
+![Atlas Modular Improvement Plan with Workspace Modular Improvement Plan expanded to show five member switches](docs/assets/screenshots/main-en-light.png)
 
-[Main view in dark mode](docs/assets/screenshots/main-dark.png)
+[Main view in dark mode](docs/assets/screenshots/main-en-dark.png)
 
 [Development and verification](docs/README.md)
