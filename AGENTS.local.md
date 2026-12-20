@@ -84,3 +84,6 @@ Node.js 22.18 or newer runs the `.test.mts` files directly.
 
 - Follow the [development checks](docs/README.md#本地安装与开发检查).
 - From the workspace root, run `node tools/new-dsh-plugin/cli.mts --check plugins/<id>`.
+- Feature screenshots are defined in `scripts/shots.mts` and captured
+  with [`@miorin/dsh-plugin-shots`](https://github.com/miorin-chan/dsh-plugin-shots) (`npx @miorin/dsh-plugin-shots`,
+  or `--write` to update `docs/assets/screenshots/` in place).
