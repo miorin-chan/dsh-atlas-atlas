@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { build } from 'esbuild'
+import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager'
+
+// The host build inlines the driver. Exercise that module without exposing it on the plugin entry.
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL('../src/host/driver.ts', import.meta.url))],
+  bundle: true, platform: 'node', format: 'esm', write: false,
+})
+const { createDriver }: typeof import('../src/host/driver.ts') = await import(
+  `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
+)
+
+const name = '@miorin/dsh-workspace-switcher'
+const row = { rowId: 'workspace-switcher', moduleName: name, entryId: 'include/workspace-switcher' }
+const direct = {
+  name, version: '0.1.4', source: 'link:/example', availability: 'profile',
+  installed: true, enabled: true, rows: [row],
+}
+const active = { moduleName: name, entryId: row.entryId, enabled: true, fiberPhase: 'active' }
+
+function fixture(bundles: object[], plugins: object[], application: ChangeResult['application'] = 'applied') {
+  const calls: unknown[][] = []
+  const manager = {
+    async listBundles(...args: unknown[]) { calls.push(['bundles', ...args]); return bundles },
+    async listPlugins() { calls.push(['plugins']); return plugins },
+    async installBundle(...args: unknown[]) { calls.push(['install', ...args]); return { application } },
+    async setBundleEnabled(...args: unknown[]) { calls.push(['select', ...args]); return { application } },
+  } as unknown as Parameters<typeof createDriver>[0]
+  return { calls, manager, driver: createDriver(manager, pkg => `/local/${pkg}`) }
+}
+
+test('one full host inventory resolves all seven leaves, including the distinct quick search row', async () => {
+  const { calls, driver } = fixture([direct], [active])
+  const { quick, ...missing } = await driver.read()
+  assert.deepEqual(calls, [['bundles'], ['plugins']])
+  assert.deepEqual(missing, { acp: null, byo: null, collapsed: null, history: null, jobs: null, counts: null })
+  assert.ok(quick && typeof quick === 'object')
+  assert.equal(quick.active, true)
+  assert.equal(quick.rowDisabled, false)
+  for (const replacement of [{ version: '0.1.5' }, { source: 'link:/another' }]) {
+    const changed = await fixture([{ ...direct, ...replacement }], [active]).driver.read()
+    assert.ok(changed.quick && typeof changed.quick === 'object')
+    assert.notEqual(changed.quick.source, quick.source)
+  }
+})
+
+test('bundle off and native row off are distinct and preserve the same install identity', async () => {
+  const disabled = await fixture([{ ...direct, enabled: false }], []).driver.read()
+  const override = await fixture([direct], [{ ...active, enabled: false, fiberPhase: null }]).driver.read()
+  assert.ok(disabled.quick && typeof disabled.quick === 'object')
+  assert.equal(disabled.quick.active, false)
+  assert.equal(disabled.quick.rowDisabled, false)
+  assert.deepEqual(override.quick, { ...disabled.quick, rowDisabled: true })
+})
+
+test('only selected other providers conflict, even past 100 packages or with no running row', async () => {
+  const others = Array.from({ length: 110 }, (_, i) => ({ name: `other-${i}`, enabled: true, rows: [] }))
+  for (const otherRow of [{ ...row, moduleName: 'other' }, { ...row, rowId: 'other' }]) {
+    const provider = { name: 'provider', enabled: true, rows: [otherRow] }
+    assert.equal((await fixture([...others, provider], []).driver.read()).quick, 'conflict')
+    assert.equal((await fixture([{ ...provider, enabled: false }], []).driver.read()).quick, null)
+  }
+})
+
+test('broken declarations, missing runtime entries and stale activations cannot authorize changes', async () => {
+  for (const [bundles, plugins] of [
+    [[direct], []], [[], [active]], [[{ ...direct, enabled: false }], [active]],
+    [[direct], [active, active]], [[direct], [{ ...active, entryId: 'wrong' }]],
+    [[direct], [{ ...active, fiberPhase: 'failed' }]], [[direct], [{ ...active, fiberPhase: null }]],
+    [[{ ...direct, error: { code: 'incompatible-version' } }], [active]],
+    [[{ ...direct, source: undefined }], [active]], [[{ ...direct, version: undefined }], [active]],
+    [[{ ...direct, rows: [] }], [active]], [[{ ...direct, rows: [row, row] }], [active]],
+    [[{ ...direct, rows: [{ ...row, rowId: 'dsh-workspace-switcher' }] }], [active]],
+  ]) {
+    const { calls, driver } = fixture(bundles, plugins)
+    assert.equal((await driver.read()).quick, 'unverified')
+    assert.deepEqual(calls, [['bundles'], ['plugins']])
+  }
+})
+
+test('install uses the host target and compatibility checks without activation, exemptions or removal', async () => {
+  const { calls, driver } = fixture([], [])
+  await driver.install('quick')
+  assert.deepEqual(calls.splice(0), [['bundles'], ['plugins'], ['install', `/local/${name}`, { enabled: false }]])
+  await driver.select('quick', true)
+  await driver.select('quick', false)
+  assert.deepEqual(calls, [['select', name, true], ['select', name, false]])
+})
+
+test('the resolved registry and version travel together and a rejected lookup never installs', async () => {
+  const { calls, manager } = fixture([], [])
+  const registry = 'https://registry.example.org/'
+  const driver = createDriver(manager, async pkg => {
+    if (pkg !== name) throw new Error('no-compatible-version')
+    return { spec: `${pkg}@0.1.4`, registry }
+  })
+  await driver.install('quick')
+  await assert.rejects(driver.install('jobs'), { message: 'no-compatible-version' })
+  assert.deepEqual(calls, [['bundles'], ['plugins'], ['install', `${name}@0.1.4`, { enabled: false, registry }]])
+})
+
+test('a direct install or competing provider during registry resolution blocks the package write', async () => {
+  for (const [bundle, message] of [
+    [{ ...direct, enabled: false }, 'unverified'],
+    [{ ...direct, name: 'other' }, 'conflict'],
+  ] as const) {
+    const bundles: object[] = []
+    const { calls, manager } = fixture(bundles, [])
+    const driver = createDriver(manager, async pkg => {
+      bundles.push(bundle)
+      return { spec: `${pkg}@0.1.4`, registry: 'https://registry.example.org/' }
+    })
+    await assert.rejects(driver.install('quick'), { message })
+    assert.deepEqual(calls, [['bundles'], ['plugins']])
+  }
+})
+
+test('saved changes that were not applied surface the exact host outcome', async () => {
+  for (const application of ['failed', 'restart-required', 'overridden', 'cancelled'] as const) {
+    const { calls, driver } = fixture([], [], application)
+    await assert.rejects(driver.install('quick'), { message: application })
+    await assert.rejects(driver.select('quick', true), { message: application })
+    assert.deepEqual(calls, [['bundles'], ['plugins'], ['install', `/local/${name}`, { enabled: false }], ['select', name, true]])
+  }
+})
