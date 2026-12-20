@@ -5,6 +5,7 @@ import type { Driver, Inventory } from '../lib/controller.js'
 import { catalog, type Leaf } from '../lib/requests.js'
 
 const packageName = (leaf: Leaf) => `@miorin/${catalog[leaf]}`
+const identity = (version: string, spec: string) => `${version}:${createHash('sha256').update(spec).digest('hex')}`
 // Standalone patches whose stable row ID differs from the package basename.
 const rowIds: Partial<Record<Leaf, string>> = {
   quick: 'workspace-switcher', badge: 'workspace-title-badge', preset: 'workspace-default-preset',
@@ -34,7 +35,7 @@ function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): In
     (plugin.enabled && plugin.fiberPhase !== 'active'))) return 'unverified'
 
   // A dependency spec can contain URL query credentials. Keep only its identity in the ledger.
-  const source = `${bundle.version}:${createHash('sha256').update(bundle.source).digest('hex')}`
+  const source = identity(bundle.version, bundle.source)
   return { source, active: bundle.enabled && plugin.enabled, rowDisabled: bundle.enabled && !plugin.enabled }
 }
 
@@ -45,7 +46,7 @@ async function applied(operation: Promise<ChangeResult>): Promise<void> {
 
 export function createDriver(
   manager: Context['pluginManager'],
-  installTarget: (name: string) => string | Promise<{ spec: string; registry: string }>,
+  installTarget: (name: string) => string | Promise<string | { spec: string; registry: string }>,
 ): Driver {
   async function read(): Promise<Record<Leaf, Inventory>> {
     // Host listBundles() returns the full inventory. Filtering by name would miss other providers.
@@ -55,14 +56,20 @@ export function createDriver(
   }
   return {
     read,
-    async install(leaf) {
-      const target = await installTarget(packageName(leaf))
+    async install(leaf, prepared) {
+      const name = packageName(leaf)
+      const target = await installTarget(name)
       // Native operations can add a direct dependency or another provider during registry resolution.
       const current = (await read())[leaf]
       if (current !== null) throw new Error(current === 'conflict' ? 'conflict' : 'unverified')
-      await applied(typeof target === 'string'
-        ? manager.installBundle(target, { enabled: false })
-        : manager.installBundle(target.spec, { enabled: false, registry: target.registry }))
+      if (typeof target === 'string') return applied(manager.installBundle(target, { enabled: false }))
+      // An interrupted write can be recognized only if its exact dependency and version match.
+      const version = target.spec.slice(name.length + 1)
+      if (!version || !target.spec.startsWith(`${name}@`)) throw new Error('unverified')
+      prepared?.(identity(version, target.spec))
+      await applied(manager.installBundle(target.spec, {
+        enabled: false, registry: target.registry, saveExact: true, expected: { name, version },
+      }))
     },
     async select(leaf, enabled) {
       await applied(manager.setBundleEnabled(packageName(leaf), enabled))

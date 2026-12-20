@@ -118,9 +118,18 @@ test('the resolved registry and version travel together and a rejected lookup ne
     if (pkg !== name) throw new Error('no-compatible-version')
     return { spec: `${pkg}@0.1.4`, registry }
   })
-  await driver.install('quick')
+  const prepared: string[] = []
+  await driver.install('quick', source => prepared.push(source))
   await assert.rejects(driver.install('jobs'), { message: 'no-compatible-version' })
-  assert.deepEqual(calls, [['bundles'], ['plugins'], ['install', `${name}@0.1.4`, { enabled: false, registry }]])
+  assert.deepEqual(calls, [['bundles'], ['plugins'], ['install', `${name}@0.1.4`, {
+    enabled: false, registry, saveExact: true, expected: { name, version: '0.1.4' },
+  }]])
+  const { quick } = await fixture([{ ...direct, source: `${name}@0.1.4` }], [active]).driver.read()
+  assert.ok(quick && typeof quick === 'object')
+  assert.deepEqual(prepared, [quick.source])
+  const wrong = createDriver(manager, async () => ({ spec: 'other@0.1.4', registry }))
+  await assert.rejects(wrong.install('quick'), { message: 'unverified' })
+  assert.equal(calls.filter(([name]) => name === 'install').length, 1)
 })
 
 test('a direct install or competing provider during registry resolution blocks the package write', async () => {

@@ -37,7 +37,7 @@ test('a missing voice service blocks only recognition, including after preview, 
   ready = false
   assert.equal((await f.apply(changes, approval.installs)).error, 'voiceRequired')
   assert.deepEqual(f.writes, [])
-  assert.deepEqual(f.store.read(), {})
+  assert.deepEqual(f.store.read(), { leaves: {}, batches: [] })
   const kept = await f.apply([changes[0], { ...changes[1], owner: 'user', demand: 'keep' }], approval.installs)
   assert.equal(item(kept, 'qwen').needsVoiceInput, true)
   assert.equal(item(kept, 'dictation').actual, 'running')
@@ -75,7 +75,7 @@ test('full scenes: read-only preview, deduplicated confirmation, two source edit
   assert.equal(item(preview).status, 'install')
   assert.equal((await f.apply(changes, names(['counts']))).error, 'confirmation')
   assert.deepEqual(f.writes, [])
-  assert.deepEqual(f.store.read(), {})
+  assert.deepEqual(f.store.read(), { leaves: {}, batches: [] })
   const saved = await f.apply(changes, preview.installs)
   assert.equal(saved.undo!.length, 6)
   assert.deepEqual(item(saved).requests, { [focus]: 'run', [background]: 'run' })
@@ -299,6 +299,207 @@ test('failure after installation stops the batch, survives restart, and requires
   assert.equal((await host.submit({ action: 'retry', leaf: 'byo' })).error, 'confirmation')
   assert.equal(item(await host.submit({ action: 'retry', leaf: 'acp' }), 'acp').actual, 'running')
   assert.equal(f.inventory.byo, null)
+})
+
+const batchOf = (result: Result) => result.batches![0]
+const resume = (id: string, missing: readonly Leaf[] = []) => ({ action: 'resume', id, installs: names(missing), stops: [] })
+
+test('all nine topics expose progress, stop after one native write and resume without reinstalling', { timeout: 15000 }, async t => {
+  for (const owner of Object.keys(defaults) as TopicOwner[]) {
+    const f = fixture(t)
+    const members = groups[owner]
+    const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
+    const install = f.driver.install
+    f.driver.install = async leaf => { entered.resolve(); await finish.promise; await install(leaf) }
+    const applying = f.apply(members.map(leaf => run(leaf, owner)), names(members))
+    const early = f.host.snapshot()
+    await entered.promise
+    const first = batchOf(await early)
+    const { id, steps } = batchOf(await f.host.snapshot())
+    assert.equal(first.id, id)
+    assert.equal(first.state, 'running')
+    assert.deepEqual(steps.map(s => s.leaf), members)
+    assert.deepEqual(steps.map(s => s.state), members.map((_, index) => index ? 'pending' : 'install'))
+    const cancel = { action: 'cancel', id }
+    assert.equal((await f.host.submit({ ...cancel, id: 'wrong' })).error, 'invalid')
+    assert.equal((await f.host.submit({ ...cancel, id: '0'.repeat(36) })).error, 'stale')
+    assert.equal(batchOf(await f.host.submit(cancel)).state, 'cancelling')
+    assert.equal(batchOf(await f.host.submit(cancel)).state, 'cancelling')
+    finish.resolve()
+    const stopped = await applying
+    assert.equal(batchOf(stopped).state, 'cancelled')
+    assert.equal(item(stopped, members[0]).status, 'start')
+    assert.equal(steps[0].state, 'install') // previously returned snapshots are immutable across transitions
+    assert.equal((await f.host.submit(cancel)).error, 'stale')
+    const host = f.restart()
+    assert.equal(batchOf(await host.snapshot()).state, 'cancelled')
+    const remaining = members.slice(1)
+    assert.equal((await host.submit(resume(id))).error, 'confirmation')
+    assert.equal((await host.submit(resume(id, members))).error, 'confirmation')
+    assert.equal((await host.submit({ ...resume(id, remaining), changes: [run('acp', 'user')] })).error, 'invalid')
+    assert.deepEqual(f.writes, [`install ${members[0]}`])
+    const [done, duplicate] = await Promise.all([host.submit(resume(id, remaining)), host.submit(resume(id, remaining))])
+    assert.equal(duplicate.error, 'stale')
+    assert.equal(batchOf(done).state, 'completed')
+    assert.notEqual(batchOf(done).id, id)
+    assert.ok(batchOf(done).steps.every(s => s.state === 'done'))
+    assert.deepEqual(f.writes, members.flatMap(leaf => [`install ${leaf}`, `true ${leaf}`]))
+    assert.deepEqual((await host.snapshot()).batches, [])
+    assert.ok(members.every(leaf => item(done, leaf).revisions[owner] === 1))
+  }
+})
+
+test('cancel during activation verifies the current leaf and preserves unrelated batches and overrides', async t => {
+  const f = fixture(t)
+  const select = f.driver.select
+  f.driver.select = async (leaf, enabled) => {
+    const { id, steps } = batchOf(await f.host.snapshot())
+    assert.equal(steps[0].state, 'start')
+    await f.host.submit({ action: 'cancel', id })
+    await select(leaf, enabled)
+  }
+  const a = batchOf(await f.apply([run('quick', focus), run('counts', focus), run('counts', background)], names(['quick', 'counts'])))
+  assert.deepEqual(a.steps.map(s => s.state), ['done', 'pending'])
+  const b = batchOf(await f.apply([run('acp', 'topic:runtime'), run('byo', 'topic:runtime')], names(['acp', 'byo'])))
+  f.driver.select = select
+  f.inventory.quick = direct(false)
+  const host = f.restart()
+  assert.equal((await host.snapshot()).batches?.length, 2)
+  const result = await host.submit(resume(a.id, ['counts']))
+  assert.equal(item(result, 'quick').status, 'external-stop')
+  assert.equal(item(result).actual, 'running')
+  assert.deepEqual(item(result).requests, { [focus]: 'run', [background]: 'run' })
+  assert.equal(batchOf(await host.snapshot()).id, b.id)
+  assert.equal(f.inventory.byo, null)
+  assert.deepEqual(f.writes, ['install quick', 'true quick', 'install acp', 'true acp', 'install counts', 'true counts'])
+})
+
+test('a failed member and its unstarted siblings survive, with stale authorizations invalidated by later edits', async t => {
+  const f = fixture(t)
+  const members = defaults['topic:workspace']
+  const original = f.driver.install
+  f.driver.install = async leaf => {
+    if (leaf === 'preview') throw new Error('network')
+    await original(leaf)
+  }
+  const failed = await f.apply(members.map(leaf => run(leaf, 'topic:workspace')), names(members))
+  const { id, steps } = batchOf(failed)
+  assert.equal(failed.error, 'failed')
+  assert.deepEqual(steps.map(s => s.state), ['done', 'failed', 'pending', 'pending', 'pending'])
+  f.driver.install = original
+  const host = f.restart()
+  assert.deepEqual(batchOf(await host.snapshot()), batchOf(failed))
+  const edited = await host.submit({ action: 'apply', changes: [{ ...run('preview', 'topic:workspace', 1), demand: 'release' }] })
+  assert.notEqual(batchOf(edited).id, id)
+  assert.equal((await host.submit(resume(id, members.slice(1)))).error, 'stale')
+  const result = await host.submit(resume(batchOf(edited).id, members.slice(2)))
+  assert.equal(item(result, 'preview').status, 'idle')
+  assert.deepEqual(f.writes, members.filter(leaf => leaf !== 'preview').flatMap(leaf => [`install ${leaf}`, `true ${leaf}`]))
+})
+
+test('recovery reconciles a lost checkpoint only for the expected provider and never writes through native overrides', async t => {
+  for (const action of ['install', 'start'] as const) {
+    for (const match of [true, false]) {
+      const f = fixture(t)
+      const file = join(f.dir, 'atlas-requests.json')
+      const install = f.driver.install, select = f.driver.select
+      let checkpoint = ''
+      f.driver.install = async (leaf, prepare) => {
+        prepare?.('direct')
+        if (action === 'install') checkpoint = readFileSync(file, 'utf8')
+        await install(leaf)
+      }
+      f.driver.select = async (leaf, enabled) => {
+        if (action === 'start') checkpoint = readFileSync(file, 'utf8')
+        await select(leaf, enabled)
+      }
+      await f.apply([run('counts', focus)], names(['counts']))
+      writeFileSync(file, checkpoint)
+      f.inventory.counts = { ...direct(action === 'start'), source: match ? 'direct' : 'changed' }
+      const host = f.restart()
+      const result = await host.snapshot()
+      assert.deepEqual(f.writes, ['install counts', 'true counts'])
+      if (!match) {
+        assert.equal(item(result).status, 'source-changed')
+        assert.equal(batchOf(result).steps[0].state, 'blocked')
+        assert.equal((await host.submit(resume(batchOf(result).id))).error, 'stale')
+      } else if (action === 'install') {
+        assert.equal(batchOf(result).state, 'interrupted')
+        assert.equal(item(result).status, 'start')
+        assert.equal(item(await host.submit(resume(batchOf(result).id))).status, 'satisfied')
+        assert.deepEqual(f.writes, ['install counts', 'true counts', 'true counts'])
+      } else {
+        assert.equal(item(result).status, 'satisfied')
+        assert.deepEqual(result.batches, [])
+      }
+    }
+  }
+})
+
+test('unloading the controller leaves a real interrupted checkpoint and prevents queued writes', async t => {
+  const f = fixture(t)
+  const install = f.driver.install
+  f.driver.install = async (leaf, prepared) => {
+    prepared?.('direct')
+    await install(leaf)
+    f.host.dispose()
+  }
+  const pending = f.apply([run('counts', focus), run('quick', focus)], names(['counts', 'quick']))
+  const queued = f.apply([run('acp', 'topic:runtime')], names(['acp']))
+  assert.equal((await pending).error, 'read-only')
+  assert.equal((await queued).error, 'read-only')
+  const host = f.restart()
+  const recovered = await host.snapshot()
+  assert.equal(batchOf(recovered).state, 'interrupted')
+  assert.equal(item(recovered).status, 'start')
+  assert.deepEqual(f.writes, ['install counts'])
+  f.driver.install = install
+  const result = await host.submit(resume(batchOf(recovered).id, ['quick']))
+  assert.equal(batchOf(result).state, 'completed')
+  assert.deepEqual(f.writes, ['install counts', 'true counts', 'install quick', 'true quick'])
+})
+
+test('restart requirement gates the entire batch until restart, including retry and changed stop approvals', async t => {
+  const f = fixture(t)
+  const first = await f.apply([run('counts', focus)], names(['counts']))
+  const select = f.driver.select
+  f.driver.select = async () => { throw new Error('restart-required') }
+  const stopped = await f.apply([...first.undo!, run('quick', focus)], names(['quick']))
+  const batch = batchOf(stopped)
+  assert.equal(batch.state, 'restart-required')
+  assert.deepEqual(batch.steps.map(s => s.state), ['restart-required', 'pending'])
+  const command = resume(batch.id, ['quick'])
+  assert.equal((await f.host.submit(command)).error, 'restart-required')
+  assert.equal((await f.host.submit({ action: 'retry', leaf: 'quick', installs: command.installs })).error, 'restart-required')
+  const boot = JSON.parse(readFileSync(join(f.dir, 'atlas-requests.json'), 'utf8')).batches[0].restartFrom
+  const reloaded = createController(f.store, f.driver, () => true, boot)
+  assert.equal((await reloaded.submit(command)).error, 'restart-required')
+  f.driver.select = select
+  const host = f.restart()
+  assert.equal(batchOf(await host.snapshot()).state, 'interrupted')
+  assert.equal((await host.submit(command)).error, 'confirmation')
+  assert.deepEqual(f.writes, ['install counts', 'true counts'])
+  assert.equal(batchOf(await host.submit({ ...command, stops: ['counts'] })).state, 'completed')
+  assert.deepEqual(f.writes, ['install counts', 'true counts', 'false counts', 'install quick', 'true quick'])
+})
+
+test('malformed, overlapping and unknown journal entries never authorize operations or repair the file', async t => {
+  const f = fixture(t)
+  await f.apply([run('counts', focus)], names(['counts']))
+  const file = join(f.dir, 'atlas-requests.json')
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const step = { leaf: 'counts', state: 'pending' }
+  const batch = { id: '1'.repeat(36), state: 'cancelled', steps: [step] }
+  for (const batches of [null, [null], [{ ...batch, state: 'x' }], [{ ...batch, steps: [] }], [batch, batch],
+    [{ ...batch, steps: [step, step] }], [{ ...batch, steps: [{ ...step, leaf: 'jobs' }] }],
+    [{ ...batch, steps: [{ ...step, state: 'install' }] }], [{ ...batch, write: { leaf: 'jobs', action: 'install' } }]]) {
+    const damaged = JSON.stringify({ ...data, batches })
+    writeFileSync(file, damaged)
+    assert.equal((await f.host.snapshot()).error, 'unverified')
+    assert.equal((await f.host.submit(resume(batch.id))).error, 'unverified')
+    assert.equal(readFileSync(file, 'utf8'), damaged)
+  }
+  assert.deepEqual(f.writes, ['install counts', 'true counts'])
 })
 
 test('unknown owners, unrelated members, duplicate edits, invalid revisions and damaged data fail closed', async t => {

@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
+import { operation, recover, startBatch, validBatches, validId, verified, visible, type Journal, type Saved } from './progress.js'
 import { catalog, groups, isTopic, type Change, type Command, type Failure, type Item, type Leaf, type Result, type Status } from './requests.js'
 
 export type Installed = { source: string; active: boolean; rowDisabled: boolean }
 export type Inventory = Installed | null | 'conflict' | 'unverified'
 export interface Driver {
   read(): Promise<Record<Leaf, Inventory>>
-  install(leaf: Leaf): Promise<void>
+  install(leaf: Leaf, prepared?: (source: string) => void): Promise<void>
   select(leaf: Leaf, enabled: boolean): Promise<void>
 }
 interface RecordState extends Pick<Item, 'requests' | 'revisions' | 'paused'> {
@@ -13,7 +16,7 @@ interface RecordState extends Pick<Item, 'requests' | 'revisions' | 'paused'> {
 export type Ledger = Partial<Record<Leaf, RecordState>>
 export interface Store {
   read(): unknown
-  save(ledger: Ledger): void
+  save(data: Saved): void
 }
 const leaves = Object.keys(catalog) as Leaf[]
 // Each leaf may be edited once per requester, including the independent user.
@@ -32,11 +35,14 @@ function revision(n: unknown): n is number {
 }
 function validCommand(value: unknown): value is Command {
   if (!object(value)) return false
+  if (value.action === 'cancel') return validId(value.id) && Object.keys(value).every(key => key === 'action' || key === 'id')
   if (value.installs !== undefined && (!Array.isArray(value.installs) || value.installs.length > leaves.length
     || !value.installs.every(name => leaves.some(leaf => name === packageName(leaf))))) return false
-  if (value.action === 'retry') return leaves.includes(value.leaf as Leaf)
-  if (value.action !== 'apply' && value.action !== 'preview') return false
+  if (value.action === 'retry') return value.changes === undefined && leaves.includes(value.leaf as Leaf)
   if (value.stops !== undefined && (!Array.isArray(value.stops) || !value.stops.every(leaf => leaves.includes(leaf)))) return false
+  if (value.action === 'resume') return validId(value.id) && Array.isArray(value.installs) && Array.isArray(value.stops)
+    && Object.keys(value).every(key => ['action', 'id', 'installs', 'stops'].includes(key))
+  if (value.action !== 'apply' && value.action !== 'preview') return false
   const seen = new Set<string>()
   return Array.isArray(value.changes) && value.changes.length <= maxChanges && value.changes.every(entry => {
     if (!object(entry) || !leaves.includes(entry.leaf as Leaf) || !revision(entry.revision)
@@ -59,11 +65,13 @@ function validRecord(leaf: Leaf, state: unknown): state is RecordState {
     && (observed === null || (object(observed) && typeof observed.source === 'string' && !!observed.source
       && typeof observed.active === 'boolean' && typeof observed.rowDisabled === 'boolean'))
 }
-function readLedger(value: unknown): Ledger {
-  if (!object(value) || !Object.entries(value).every(([id, state]) => leaves.includes(id as Leaf) && validRecord(id as Leaf, state))) {
+function readLedger(value: unknown): Saved {
+  if (!object(value) || !object(value.leaves)
+    || !Object.entries(value.leaves).every(([id, state]) => leaves.includes(id as Leaf) && validRecord(id as Leaf, state))
+    || !validBatches(value.batches, value.leaves as Ledger)) {
     throw new Error('unverified')
   }
-  return structuredClone(value) as Ledger
+  return { leaves: value.leaves as Ledger, batches: value.batches }
 }
 function initial(actual: Inventory): RecordState {
   if (!actual || typeof actual === 'string') return { requests: {}, revisions: {}, observed: null }
@@ -118,62 +126,143 @@ function failure(error: unknown): Failure {
   }
 }
 
-export function createController(store: Store, driver: Driver, voiceReady: () => boolean) {
+export function createController(store: Store, driver: Driver, voiceReady: () => boolean, boot: string = randomUUID()) {
+  let disposed = false
+  function checkActive() {
+    if (disposed) throw new Error('read-only')
+  }
+  type Run = { saved: Saved; inventory: Record<Leaf, Inventory>; batch: Journal }
+  let active: Run | undefined
   let tail = Promise.resolve()
+  const readers = new Set<(result: Result) => void>()
+  function resultOf({ leaves, batches }: Saved, inventory: Run['inventory']): Result {
+    const items = describe(leaves, inventory)
+    const voice = items.find(item => item.leaf === 'qwen')!
+    if (!voiceReady()) voice.needsVoiceInput = true
+    return { items, batches: batches.map(visible) }
+  }
   function serial(work: () => Promise<Result>): Promise<Result> {
-    const next = tail.then(work).then(result => {
-      // Service availability can change independently of the saved requests and bundle selection.
-      const voice = result.items.find(item => item.leaf === 'qwen')
-      if (voice && !voiceReady()) voice.needsVoiceInput = true
-      return result
-    }).catch(error => ({ error: failure(error), items: [] }))
+    const next = tail.then(() => { checkActive(); return work() }).catch(error => ({ error: failure(error), items: [] }))
     tail = next.then(() => {})
     return next
   }
+  function load(inventory: Run['inventory']) {
+    checkActive()
+    const original = readLedger(store.read())
+    const saved = structuredClone(original)
+    recover(saved, inventory, boot, leaf => plan(saved.leaves[leaf]!, inventory[leaf]))
+    return { saved, original }
+  }
   async function snapshot(): Promise<Result> {
-    const ledger = readLedger(store.read())
     const inventory = await driver.read()
+    const { saved, original } = load(inventory)
     // Remember independent installations even if a native stop precedes the first Atlas edit.
-    let discovered = false
     for (const leaf of leaves) {
-      if (!ledger[leaf] && inventory[leaf] && typeof inventory[leaf] === 'object') {
-        ledger[leaf] = initial(inventory[leaf])
-        discovered = true
+      if (!saved.leaves[leaf] && inventory[leaf] && typeof inventory[leaf] === 'object') {
+        saved.leaves[leaf] = initial(inventory[leaf])
       }
     }
-    if (discovered) store.save(ledger)
-    return { items: describe(ledger, inventory) }
+    if (!isDeepStrictEqual(saved, original)) store.save(saved)
+    return resultOf(saved, inventory)
   }
-  async function reconcile(ledger: Ledger, leaf: Leaf, confirmed: readonly string[]) {
-    const state = ledger[leaf]!
-    for (;;) {
-      const before = (await driver.read())[leaf]
-      const action = plan(state, before)
-      if (action === 'conflict' || action === 'unverified') throw new Error(action)
-      if (leaf === 'qwen' && action === 'start' && !voiceReady()) throw new Error('voiceRequired')
-      if (action === 'install') {
-        if (!confirmed.includes(packageName(leaf))) throw new Error('unverified')
-        await driver.install(leaf)
-      } else if (action === 'start' || action === 'stop') {
-        await driver.select(leaf, action === 'start')
-      } else return
-      const after = (await driver.read())[leaf]
-      if (!after || typeof after === 'string' || after.active !== (action === 'start') || after.rowDisabled
-        || (before && typeof before === 'object' && before.source !== after.source)) throw new Error('unverified')
-      state.observed = after
-      store.save(ledger)
+  // A read arriving during preflight must not wait behind the entire installation.
+  function read(): Promise<Result> {
+    if (active) return Promise.resolve(resultOf(active.saved, active.inventory))
+    return new Promise(resolve => {
+      readers.add(resolve)
+      void serial(async () => readers.has(resolve) ? snapshot() : { items: [] }).then(result => {
+        if (readers.delete(resolve)) resolve(result)
+      })
+    })
+  }
+  function cancel(id: string): Result {
+    if (disposed || !active || active.batch.id !== id) return { error: 'stale', items: [] }
+    active.batch.state = 'cancelling'
+    try { store.save(active.saved) } catch { return { error: 'failed', items: [] } }
+    return resultOf(active.saved, active.inventory)
+  }
+  async function run(job: Run, installs: string[], stops: Leaf[], undo: Change[]): Promise<Result> {
+    const { batch, saved } = job
+    active = job
+    let current: Journal['steps'][number] | undefined
+    try {
+      for (const resolve of readers) resolve(resultOf(saved, job.inventory))
+      readers.clear()
+      for (const step of batch.steps) {
+        if (step.state !== 'pending') continue
+        current = step
+        const { leaf } = step
+        const record = saved.leaves[leaf]!
+        for (;;) {
+          job.inventory = await driver.read()
+          checkActive()
+          if (batch.state === 'cancelling') break
+          const action = plan(record, job.inventory[leaf])
+          if (!operation(action)) {
+            if (action === 'conflict' || action === 'unverified') throw new Error(action)
+            step.state = ['satisfied', 'cleanup-candidate', 'idle'].includes(action) ? 'done' : 'blocked'
+            break
+          }
+          if (leaf === 'qwen' && action !== 'stop' && Object.values(record.requests).includes('run') && !voiceReady()) {
+            throw new Error('voiceRequired')
+          }
+          if ((action === 'install' && !installs.includes(packageName(leaf))) || (action === 'stop' && !stops.includes(leaf))) {
+            throw new Error('unverified')
+          }
+          step.state = action
+          const write = batch.write = { leaf, action, source: record.observed?.source }
+          store.save(saved)
+          if (action === 'install') {
+            await driver.install(leaf, source => { checkActive(); write.source = source; store.save(saved) })
+          } else await driver.select(leaf, action === 'start')
+          checkActive()
+          job.inventory = await driver.read()
+          checkActive()
+          const after = verified(job.inventory[leaf], write)
+          if (!after) throw new Error('unverified')
+          record.observed = after
+          delete batch.write
+          step.state = operation(plan(record, after)) ? 'pending' : 'done'
+          store.save(saved)
+          if (step.state === 'done') break
+        }
+        if (batch.state === 'cancelling') break
+      }
+      if (batch.steps.every(step => step.state === 'done')) batch.state = 'completed'
+      else batch.state = batch.state === 'cancelling' ? 'cancelled' : 'interrupted'
+    } catch (error) {
+      // Unloading is not cancellation. Leave the last durable checkpoint to the next controller.
+      if (disposed) return { items: [], error: 'read-only' }
+      batch.error = failure(error)
+      batch.state = batch.error === 'restart-required' ? 'restart-required' : 'failed'
+      if (current) current.state = batch.state
+      if (batch.state === 'restart-required') batch.restartFrom = boot
+    } finally {
+      active = undefined
     }
+    if (batch.state === 'completed') saved.batches = saved.batches.filter(other => other !== batch)
+    store.save(saved)
+    const result = await snapshot().catch((): Result => ({ items: [], error: 'failed' }))
+    if (batch.state === 'completed') result.batches?.unshift(visible(batch))
+    return { ...result, undo, error: batch.error ?? result.error }
   }
-  async function execute(input: unknown): Promise<Result> {
-    if (!validCommand(input)) return { error: 'invalid', items: [] }
-    const ledger = readLedger(store.read())
+  async function execute(input: Exclude<Command, { action: 'cancel' }>): Promise<Result> {
     const inventory = await driver.read()
+    const { saved } = load(inventory)
+    const ledger = saved.leaves
     const current = describe(structuredClone(ledger), inventory)
-    const undo = stage(ledger, inventory, input.action === 'retry' ? [] : input.changes)
+    const resumed = input.action === 'resume' ? saved.batches.find(b => b.id === input.id) : undefined
+    if (input.action === 'resume' && !resumed) return { error: 'stale', items: current }
+    const undo = stage(ledger, inventory, input.action === 'apply' || input.action === 'preview' ? input.changes : [])
     if (!undo) return { error: 'stale', items: current }
-    const touched = new Set(input.action === 'retry' ? [input.leaf] : undo.map(c => c.leaf))
-    const items = describe(ledger, inventory)
-    const affected = items.filter(item => touched.has(item.leaf))
+    const touched = new Set(input.action === 'retry' ? [input.leaf] : resumed
+      ? resumed.steps.filter(s => s.state !== 'done' && s.state !== 'blocked').map(s => s.leaf) : undo.map(c => c.leaf))
+    const { items } = resultOf(saved, inventory)
+    const affected = [...touched].map(leaf => items.find(item => item.leaf === leaf)!)
+    if (saved.batches.some(batch => batch.restartFrom === boot && batch.steps.some(s => touched.has(s.leaf)))) {
+      return { error: 'restart-required', items: current }
+    }
+    if (resumed && !affected.length) return { error: 'stale', items: current }
     if (affected.some(item => item.leaf === 'qwen' && (item.status === 'install' || item.status === 'start')
       && Object.values(item.requests).includes('run')) && !voiceReady()) return { error: 'voiceRequired', items: current }
     if (affected.some(item => item.status === 'conflict' || item.status === 'unverified')) {
@@ -181,17 +270,22 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
     }
     const installs = affected.filter(item => item.status === 'install').map(item => item.packageName)
     if (input.action === 'preview') return { items, installs }
-    const newStop = input.action === 'apply' && affected.some(row => row.status === 'stop' && !input.stops?.includes(row.leaf))
-    if (newStop || installs.some(name => !input.installs?.includes(name))) return { error: 'confirmation', items: current, installs }
-    // Persist intent first. Any difference from the last verified observation is the pending work.
-    // A failed or interrupted batch is resumed only by an explicit retry, never by reading it.
-    if (undo.length) store.save(ledger)
-    try {
-      for (const leaf of touched) if (ledger[leaf]) await reconcile(ledger, leaf, installs)
-      return { items: describe(ledger, await driver.read()), undo }
-    } catch (error) {
-      return { error: failure(error), undo, ...(await snapshot().catch(() => ({ items: [] }))) }
+    const stops = affected.filter(row => row.status === 'stop').map(item => item.leaf)
+    const newStop = input.action !== 'retry' && stops.some(leaf => !input.stops?.includes(leaf))
+    if (newStop || installs.some(name => !input.installs?.includes(name))
+      || (input.action === 'resume' && (input.installs.length !== installs.length || input.stops.length !== stops.length))) {
+      return { error: 'confirmation', items: current, installs }
     }
+    const work = affected.filter(item => operation(item.status)).map(item => item.leaf)
+    const batch = startBatch(saved, touched, work, resumed)
+    if (undo.length || batch) store.save(saved)
+    if (!batch) return { ...resultOf(saved, inventory), undo }
+    return run({ saved, inventory, batch }, installs, stops, undo)
   }
-  return { snapshot: () => serial(snapshot), submit: (input: unknown) => serial(() => execute(input)) }
+  async function submit(input: unknown): Promise<Result> {
+    if (!validCommand(input)) return { error: 'invalid', items: [] }
+    if (input.action === 'cancel') return cancel(input.id)
+    return serial(() => execute(input))
+  }
+  return { snapshot: read, submit, dispose() { disposed = true } }
 }

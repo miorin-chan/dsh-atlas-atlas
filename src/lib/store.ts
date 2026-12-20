@@ -9,17 +9,17 @@ export function profileStore(profileDir: string): Store {
     read() {
       let text: string
       try { text = readFileSync(file, 'utf8') } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { leaves: {}, batches: [] }
         throw error
       }
       let data
       try { data = JSON.parse(text) } catch { throw new Error('unverified') }
       if (data?.version !== 1) throw new Error('unverified')
-      return data.leaves
+      return { leaves: data.leaves, batches: data.batches === undefined ? [] : data.batches }
     },
-    save(leaves) {
+    save({ leaves, batches }) {
       const temp = `${file}.${randomUUID()}.tmp`
-      writeFileSync(temp, JSON.stringify({ version: 1, leaves }), { mode: 0o600, flag: 'wx', flush: true })
+      writeFileSync(temp, JSON.stringify({ version: 1, leaves, batches }), { mode: 0o600, flag: 'wx', flush: true })
       renameSync(temp, file)
     },
   }

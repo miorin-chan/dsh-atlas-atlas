@@ -52,5 +52,15 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   assert.deepEqual(calls, [])
   const response = await post(JSON.stringify({ action: 'apply', changes, installs: [name], registry: 'https://wrong.invalid/' }))
   assert.equal((await response.json()).error, 'restart-required')
-  assert.deepEqual(calls, [registry + encodeURIComponent(name), [`${name}@1.2.3`, { enabled: false, registry }]])
+  assert.deepEqual(calls, [registry + encodeURIComponent(name), [`${name}@1.2.3`, {
+    enabled: false, registry, saveExact: true, expected: { name, version: '1.2.3' },
+  }]])
+  const responseBody = await (await route!.fetch(new Request(url))).json()
+  const [batch] = responseBody.batches
+  assert.equal(batch.state, 'restart-required')
+  assert.deepEqual(batch.steps, [{ leaf: 'acp', state: 'restart-required' }])
+  assert.ok(!('write' in batch))
+  const retry = await post(JSON.stringify({ action: 'resume', id: batch.id, installs: [name], stops: [] }))
+  assert.equal((await retry.json()).error, 'restart-required')
+  assert.equal(calls.length, 2)
 })

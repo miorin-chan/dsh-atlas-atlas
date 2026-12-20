@@ -66,7 +66,18 @@ export interface Item {
   actual: Actual
   status: Status
 }
-export interface Snapshot { items: Item[] }
+export type Operation = 'install' | 'start' | 'stop'
+export interface BatchStep {
+  leaf: Leaf
+  state: Operation | 'pending' | 'done' | 'failed' | 'restart-required' | 'blocked'
+}
+export interface Batch {
+  id: string
+  state: 'running' | 'cancelling' | 'cancelled' | 'interrupted' | 'failed' | 'restart-required' | 'completed'
+  steps: BatchStep[]
+  error?: Failure
+}
+export interface Snapshot { items: Item[]; batches?: Batch[] }
 export type Failure = 'invalid' | 'stale' | 'confirmation' | 'failed' | 'restart-required' | 'unverified' | 'conflict' | 'read-only' | 'voiceRequired'
 export interface Result extends Snapshot {
   error?: Failure
@@ -75,6 +86,8 @@ export interface Result extends Snapshot {
 }
 export type Command = { action: 'preview' | 'apply'; changes: Change[]; installs?: string[]; stops?: Leaf[] }
   | { action: 'retry'; leaf: Leaf; installs?: string[] }
+  | { action: 'cancel'; id: string }
+  | { action: 'resume'; id: string; installs: string[]; stops: Leaf[] }
 
 // A topic switch affects its own requests, even when a scenario already runs the same member.
 export function topicSelection(items: readonly Item[], owner: TopicOwner): { checked: boolean; changes: Change[] } {
