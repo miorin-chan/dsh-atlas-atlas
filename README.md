@@ -26,6 +26,19 @@ The runtime switch pauses and resumes your selection.
 You can also keep a plugin installed independently or request that it continue running while the topic is paused.
 Click the same action again to withdraw your request.
 
+## Track and resume an installation
+
+After confirmation, open **Plugins → Modules** or the manager's detail page in any window of this profile.
+Check the current member, the completed count and the status of each member.
+Closing the panel leaves the work running.
+
+Cancel the remaining steps to stop after the current installation or switch change finishes.
+Atlas keeps your selections and completed changes.
+A newly installed plugin may still be waiting for activation.
+Resume the unfinished steps and confirm any packages that are still missing.
+If DSH requires a restart, restart it first.
+Atlas checks the state and waits for you to continue.
+
 ## Combine scenarios
 
 Open **Settings → Atlas** to combine a focused conversation layout with background work.
