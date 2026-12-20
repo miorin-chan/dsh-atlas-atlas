@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveInstallSpec, resolveRegistryList } from '../lib/alignment.js'
 import { createController } from '../lib/controller.js'
-import { ROUTE, catalog, type Result } from '../lib/requests.js'
+import { ATLAS_REQUEST_PROTOCOL, ROUTE, catalog, hasRequestProtocol, type Result } from '../lib/requests.js'
 import { profileStore } from '../lib/store.js'
 import { createDriver } from './driver.js'
 
@@ -26,7 +26,7 @@ async function resolveInstall(name: string, scope: Context) {
 
 function reply(data: Result) {
   const status = !data.error ? 200 : data.error === 'invalid' ? 400 : data.error === 'failed' ? 500 : 409
-  return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+  return Response.json({ ...data, protocol: ATLAS_REQUEST_PROTOCOL }, { status, headers: { 'Cache-Control': 'no-store' } })
 }
 
 export function apply(ctx: Context): void {
@@ -61,11 +61,15 @@ export function apply(ctx: Context): void {
         if (request.method !== 'POST' || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
           return reply({ items: [], error: 'invalid' })
         }
-        const body = await request.text()
-        if (body.length > 16384) return reply({ items: [], error: 'invalid' })
         let input: unknown
-        try { input = JSON.parse(body) } catch { return reply({ items: [], error: 'invalid' }) }
-        return reply(await controller.submit(input))
+        try {
+          const body = await request.text()
+          if (body.length > 16384) return reply({ items: [], error: 'invalid' })
+          input = JSON.parse(body)
+        } catch { return reply({ items: [], error: 'invalid' }) }
+        if (!hasRequestProtocol(input)) return reply({ items: [], error: 'invalid' })
+        const { protocol, ...command } = input
+        return reply(await controller.submit(command))
       },
     }), 'Atlas requests')
   })

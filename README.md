@@ -4,8 +4,10 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-This guide covers the unpublished source. Nine topics and two scenarios share 54 independent plugins.
-Use a matching build of `@miorin/dsh-atlas-profile`.
+Nine topics and two scenarios share 54 independent plugins.
+The unpublished manager 0.2.11 requires `@miorin/dsh-atlas-profile@0.1.4` for Settings.
+Update both together and reload open windows.
+This pair is incompatible with older aggregate bundles.
 See the [isolated checks](docs/README.md#本地安装与开发检查) to try the pair in a disposable profile.
 
 ## Choose a topic

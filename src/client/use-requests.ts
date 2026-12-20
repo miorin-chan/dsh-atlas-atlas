@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ROUTE, catalog, type Batch, type Change, type CleanupReview, type Command, type Failure, type Item, type Leaf,
+  ATLAS_REQUEST_PROTOCOL, ROUTE, catalog, hasRequestProtocol,
+  type Batch, type Change, type CleanupReview, type Command, type Failure, type Item, type Leaf,
   type Result, type Snapshot, type VersionReview,
 } from '../lib/requests.js'
 import { activeBatch, failureLabels, resumePlan, reviewableBatch, validBatches, validCleanup, validReview, type Resume } from './batches.js'
@@ -40,11 +41,12 @@ async function send(signal: AbortSignal, command?: Command): Promise<Result> {
   const bridge = (globalThis as { __DSH_TRANSPORT__?: Partial<Pick<typeof globalThis, 'fetch'>> }).__DSH_TRANSPORT__
   const transport = bridge?.fetch?.bind(bridge) ?? globalThis.fetch.bind(globalThis)
   const response = await transport(ROUTE, command ? {
-    signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
+    signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...command, protocol: ATLAS_REQUEST_PROTOCOL }),
   } : { signal, method: 'GET', cache: 'no-store' })
   const result = await response.json() as Result
-  if ((result?.error ? !Object.hasOwn(failureLabels, result.error) : !response.ok)
-      || !Array.isArray(result?.items) || !result.items.every(isKnownItem)
+  if (!hasRequestProtocol(result) || (result.error ? !Object.hasOwn(failureLabels, result.error) : !response.ok)
+      || !Array.isArray(result.items) || !result.items.every(isKnownItem)
       || (command?.action === 'versions' && !result.error ? !validReview(result.review, result.items, command.id) : result.review !== undefined)
       || (command?.action === 'cleanup' && !result.error ? !validCleanup(result.cleanup, result.items, command.id) : result.cleanup !== undefined)
       || (result.batches !== undefined && (command?.action === 'preview' || !validBatches(result.batches, result.items)))
@@ -120,7 +122,7 @@ export function useRequests(readable: boolean, writable: boolean, canInstall: bo
 
   // The original POST waits for the driver. Cancellation must use a separate request, even in the initiating window.
   async function stop(id: string) {
-    if (!writable || cancellation.current || !batches.some(batch => batch.id === id && batch.state === 'running'
+    if (!writable || readFailed || cancellation.current || !batches.some(batch => batch.id === id && batch.state === 'running'
       && (!batch.steps[0].cleanup || canCleanup))) return
     const controller = new AbortController()
     cancellation.current = controller

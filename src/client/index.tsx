@@ -85,7 +85,7 @@ export function apply(ctx: ClientContext): void {
           {action && <div>{action}</div>}
         </div>
         {state === 'running' && <Button size="sm" variant="outline" data-atlas-stop=""
-          disabled={!writable || stopping || (cleanupBatch(batch) && !requests.canCleanup)}
+          disabled={!writable || !!readFailed || stopping || (cleanupBatch(batch) && !requests.canCleanup)}
           onClick={() => void stop(id)}>{t('stopBatch')}</Button>}
         {plan && <Button size="sm" variant="outline" data-atlas-resume=""
           disabled={locked || plan.needsVoice || (!canInstall && !!plan.command.installs.length)}

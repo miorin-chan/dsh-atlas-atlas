@@ -1,5 +1,5 @@
-# The Host discovers installed dsh.aggregate bundles. The Client renders the Atlas manager.
-# The companion row mounts the profile controller in native Settings.
+# The manager owns requests for independent plugins in this profile.
+# The companion row shares those requests with scenarios in native Settings.
 - insert:
     - id: dsh-atlas-atlas
       name: '@miorin/dsh-atlas-atlas'

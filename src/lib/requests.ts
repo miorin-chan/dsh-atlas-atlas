@@ -1,6 +1,12 @@
 import type { Topic } from './atlas.js'
 
 export const ROUTE = '/api/dsh-atlas-requests'
+export const ATLAS_REQUEST_PROTOCOL = 1
+
+export function hasRequestProtocol(value: unknown): value is { protocol: typeof ATLAS_REQUEST_PROTOCOL } {
+  return typeof value === 'object' && value !== null && 'protocol' in value && value.protocol === ATLAS_REQUEST_PROTOCOL
+}
+
 const workspaceDefaults = ['quick', 'preview', 'badge', 'preset', 'afterArchive'] as const
 const listDefaults = ['views', 'drafts', 'workspaceLabel', 'watched', 'activity', 'approvals', 'questions', 'jobs', 'counts'] as const
 const continuityDefaults = ['atelier', 'notes'] as const

@@ -98,11 +98,12 @@ async function setup(t: TestContext, overrides: Item[] = [], view: 'page' | 'tab
   globals.__DSH_TRANSPORT__ = {
     async fetch(url, init) {
       assert.equal(url, ROUTE)
-      if (init.method === 'GET') { reads.push(init.signal); return Response.json(await source.read()) }
-      const cmd = JSON.parse(init.body)
+      if (init.method === 'GET') { reads.push(init.signal); return Response.json({ protocol: 1, ...await source.read() }) }
+      const { protocol, ...cmd } = JSON.parse(init.body)
+      assert.equal(protocol, 1)
       commands.push(cmd)
       const result = await source.respond(cmd)
-      return Response.json(result, { status: result.error ? 409 : 200 })
+      return Response.json({ protocol: 1, ...result }, { status: result.error ? 409 : 200 })
     },
   }
   const props = { view, useRemoteAccess: (key: string) => key !== denied }
@@ -407,6 +408,46 @@ test('no read access means no polling', async t => {
   const { reads, renderer } = await setup(t, [], 'tab', 'pluginManager/listPlugins')
   assert.equal(reads.length, 0)
   assert.equal(renderer.root.findAllByType('article').length, 0)
+})
+
+test('missing or mismatched protocol cannot replace a snapshot or authorize a command', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, row, button, click, tick, commands } = await setup(t)
+  for (const protocol of [undefined, '1', 2]) {
+    source.read = () => ({ protocol, items: [item('acp', { actual: 'running' })] })
+    await tick()
+    assert.equal(row('acp').props['data-actual'], 'absent')
+    assert.ok(button('acp', 'runtime').props.disabled)
+    assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.failed))
+    source.read = () => ({ items })
+    await tick()
+    source.respond = () => ({ protocol, items, installs: [] })
+    await click(button('acp', 'runtime'))
+    assert.ok(renderer.root.findByProps({ 'data-atlas-error': 'failed' }))
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+  }
+  source.respond = () => ({ protocol: 2, items, error: 'stale' })
+  await click(button('acp', 'runtime'))
+  assert.ok(renderer.root.findByProps({ 'data-atlas-error': 'failed' }))
+  assert.deepEqual(commands.map(cmd => cmd.action), Array(4).fill('preview'))
+})
+
+test('an incompatible poll locks cancellation of a previously visible batch until a valid read', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, commands, tick } = await setup(t)
+  const batches: Batch[] = [{ id: 'other', state: 'running', steps: [{ leaf: 'acp', state: 'install' }] }]
+  source.read = () => ({ items, batches })
+  await tick()
+  const stop = () => renderer.root.findByProps({ 'data-atlas-stop': '' })
+  assert.equal(stop().props.disabled, false)
+  source.read = () => ({ protocol: 2, items })
+  await tick(400)
+  assert.ok(stop().props.disabled)
+  await act(async () => stop().props.onClick())
+  assert.deepEqual(commands, [])
+  source.read = () => ({ items, batches })
+  await tick()
+  assert.equal(stop().props.disabled, false)
 })
 
 test('an unrecognized install target in a preview cannot open the confirmation dialog or submit a write', async t => {
