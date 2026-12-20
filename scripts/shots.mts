@@ -54,12 +54,16 @@ const pilot: Pilot = {
         const panel = (${manager});
         const disclosure = (${toggle});
         const members = panel?.querySelector('[data-atlas-settings-body="${workspaceAtlas}"]');
-        const rows = [...(panel?.querySelectorAll('[data-atlas]') ?? [])].map(row => ({
-          id: row.dataset.atlas,
-          title: row.querySelector('.dsh-atlas-manager-label').innerText.trim().replace(/\\s*\\n?\\s*\\d+$/u, ''),
-          status: row.querySelector('[data-atlas-status]').dataset.atlasStatus,
-          checked: row.querySelector('[role="switch"]').getAttribute('aria-checked'),
-        }));
+        const rows = [...(panel?.querySelectorAll('[data-atlas]') ?? [])].map(row => {
+          const text = row.querySelector('.dsh-atlas-manager-label').innerText.trim();
+          return {
+            id: row.dataset.atlas,
+            title: text.replace(/\\s*\\n?\\s*\\d+$/u, ''),
+            count: text.match(/\\d+$/u)?.[0] ?? '',
+            status: row.querySelector('[data-atlas-status]').dataset.atlasStatus,
+            checked: row.querySelector('[role="switch"]').getAttribute('aria-checked'),
+          };
+        });
         const memberSwitches = [...(members?.querySelectorAll('[role="switch"]') ?? [])].map(control => ({
           label: control.getAttribute('aria-label'), checked: control.getAttribute('aria-checked'),
         }));
@@ -70,7 +74,10 @@ const pilot: Pilot = {
           || order.length !== expected.length || order.some((id, index) => id !== expected[index])
           || rows.some(row => row.title !== expectedTitles[row.id])
           || rows.some(row => row.checked !== 'true')
-          || memberSwitches.length !== 5 || memberSwitches.some(member => member.checked !== 'true')) return false;
+          || rows.find(row => row.id === 'session')?.count !== '13'
+          || memberSwitches.length !== 6
+          || memberSwitches.filter(member => member.checked === 'true').length !== 5
+          || memberSwitches.at(-1)?.checked !== 'false') return false;
         return { heading: panel.querySelector('h4').innerText, rows, members: memberSwitches,
           memberText: members.innerText.trim(), expanded: disclosure.getAttribute('aria-expanded') };
       })()`)
