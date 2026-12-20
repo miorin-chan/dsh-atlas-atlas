@@ -285,6 +285,9 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
   async function submit(input: unknown): Promise<Result> {
     if (!validCommand(input)) return { error: 'invalid', items: [] }
     if (input.action === 'cancel') return cancel(input.id)
+    // A resume posted while cancellation is settling must not queue behind it and
+    // immediately restart the work before the user has seen the verified remainder.
+    if (input.action === 'resume' && active?.batch.id === input.id) return { error: 'stale', items: [] }
     return serial(() => execute(input))
   }
   return { snapshot: read, submit, dispose() { disposed = true } }

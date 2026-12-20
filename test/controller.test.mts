@@ -325,6 +325,7 @@ test('all nine topics expose progress, stop after one native write and resume wi
     assert.equal((await f.host.submit({ ...cancel, id: '0'.repeat(36) })).error, 'stale')
     assert.equal(batchOf(await f.host.submit(cancel)).state, 'cancelling')
     assert.equal(batchOf(await f.host.submit(cancel)).state, 'cancelling')
+    assert.equal((await f.host.submit(resume(id, members.slice(1)))).error, 'stale')
     finish.resolve()
     const stopped = await applying
     assert.equal(batchOf(stopped).state, 'cancelled')
