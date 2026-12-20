@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { catalog } from '../lib/requests.js'
+import { catalog, groups } from '../lib/requests.js'
 import { aliasesFor, combine, describeMatch, fields, matchParts, searchTerms, type TextRange } from '../lib/search-match.js'
 import { LABELS } from '../src/client/labels.ts'
 import { MEMBER_CATALOG } from '../src/client/member-catalog.ts'
@@ -19,6 +19,19 @@ test('independent catalog covers titles and features in all languages, even befo
 function snippets(text: string, ranges: TextRange[]) {
   return ranges.map(({ start, end }) => text.slice(start, end))
 }
+
+test('every topic has a searchable title in all eight languages and distinct localized source names', () => {
+  const topics = ['session', 'list', 'runtime'] as const
+  for (const labels of Object.values(LABELS)) {
+    assert.equal(new Set(topics.map(topic => labels[`${topic}Name`])).size, topics.length)
+    for (const id of topics) {
+      const titles = Object.fromEntries(Object.entries(LABELS).map(([lang, text]) => [lang, text[id]]))
+      const index = combine(fields('title', titles))
+      assert.ok(searchTerms(labels[id]).every(term => matchParts(index, term)))
+      assert.ok(groups[`topic:${id}`].every(leaf => MEMBER_CATALOG[leaf]))
+    }
+  }
+})
 
 test('highlights literal matches after Unicode normalization, including punctuation and overlaps', () => {
   const title = '🌊 Ｍy-Notes, my notes, MY NOTES'

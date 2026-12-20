@@ -2,15 +2,15 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { PluginTabProps } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { Button, IconRightUpOutlineRegular, Modal, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, IconRightUpOutlineRegular, Modal, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-plugin-manager/remote'
-import { useSyncExternalStore } from 'react'
-import { groups, type Demand, type Item, type Owner } from '../lib/requests.js'
+import { useId, useState, useSyncExternalStore } from 'react'
+import { groups, topicSelection, type Demand, type Item, type Owner } from '../lib/requests.js'
 import { LABELS, type AtlasLabelKey, type Language } from './labels.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
-import { knownState, MemberSearch, useMemberSearch } from './member-search.js'
+import { knownState, MemberSearch, scenarioOnly, topicOwner, topics, useMemberSearch, type Section, type TopicId } from './member-search.js'
 import { registerPluginTab } from './plugin-tab.js'
 import { icons } from './published-icons.js'
 import { marked, MatchReasons, useReasonLabel } from './search-evidence.js'
@@ -20,12 +20,11 @@ import { useRequests } from './use-requests.js'
 const NS = 'dsh-atlas-atlas'
 const CONFIG_SLOT = 'plugins.bundle.config'
 const DEV_SHORTCUT_FACTORY = 'dsh-atlas-dev.manager-shortcut'
-const names = { 'topic:runtime': 'topic', 'scenario:focus': 'focus', 'scenario:background': 'background', user: 'user' } as const
+const names = {
+  'topic:session': 'sessionName', 'topic:list': 'listName', 'topic:runtime': 'runtimeName',
+  'scenario:focus': 'focus', 'scenario:background': 'background', user: 'user',
+} as const satisfies Record<Owner, AtlasLabelKey>
 const owners = Object.keys(names) as Owner[]
-const sections = {
-  runtime: groups['topic:runtime'],
-  scenes: [...new Set([...groups['scenario:focus'], ...groups['scenario:background']])],
-}
 export const inject = ['locale', 'slots']
 type ClientContext = Pick<Context, 'effect' | 'get'> & { locale: LocaleRuntime; slots: SlotRegistry }
 type TabNavigation = Pick<PluginTabProps, 'openPackage'>
@@ -55,7 +54,7 @@ export function apply(ctx: ClientContext): void {
     return <div data-sources="" role="status">
       {t('retained')} {kept.length}{same ? ' · ' : <>{'　'}{list(kept)}<br /></>}
       {t('enabledBy')} {enabled.length}　{list(enabled)}
-      {requests['scenario:focus'] === 'run' && requests['scenario:background'] === 'run' && status === 'satisfied'
+      {enabled.length > 1 && status === 'satisfied'
         && <div className="atlas-hint">{t('together')}</div>}
       {status === 'cleanup-candidate' && <div>{t('cleanup')}</div>}
     </div>
@@ -72,11 +71,13 @@ export function apply(ctx: ClientContext): void {
     )
     const search = useMemberSearch(items, resolve)
     const reasonLabel = useReasonLabel(language, t)
+    const groupId = useId()
+    const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({ runtime: true, scenes: true })
     if (!bundles || !plugins) return <p role="alert">{t('readDenied')}</p>
     const navigation = openPackage ? undefined : ctx.get('pluginNavigation')
     const open = openPackage ?? navigation?.openBundle?.bind(navigation)
 
-    function member(item: Item, runtime: boolean) {
+    function member(item: Item, section: Section) {
       const { leaf, actual, requests, revisions, status, packageName } = item
       const meta = MEMBER_CATALOG[leaf]
       const title = resolve(meta.title)
@@ -84,6 +85,8 @@ export function apply(ctx: ClientContext): void {
       const hit = search.hits.get(leaf)
       if (!hit) return null
       const state = knownState(item)
+      const owner = section === 'scenes' ? undefined : topicOwner(section)
+      const ask = owner && t(item.paused ? 'paused' : 'ask', { name: t(names[owner]) })
       const change = (owner: Owner, demand: Demand) => void submit([{ leaf, owner, demand, revision: revisions[owner] ?? 0 }])
       const disabled = !writable || busy || !!confirmation || !state || (!canInstall && actual === 'absent')
       const pending = status === 'install' || status === 'start' || status === 'stop'
@@ -102,9 +105,9 @@ export function apply(ctx: ClientContext): void {
                 onClick={() => open(packageName)} />
             </Tooltip>}
           </div>
-          {runtime && <label data-action="runtime">{t(item.paused ? 'paused' : 'ask')}
-            <Switch label={`${title} · ${t(item.paused ? 'paused' : 'ask')}`} checked={requests['topic:runtime'] === 'run'} disabled={disabled}
-              onChange={next => change('topic:runtime', next ? 'run' : 'release')} />
+          {owner && <label data-action={section}>{ask}
+            <Switch label={`${title} · ${ask}`} checked={requests[owner] === 'run'} disabled={disabled}
+              onChange={next => change(owner, next ? 'run' : 'release')} />
           </label>}
         </div>
         <div className="atlas-hint">{marked(description, hit.description)}</div>
@@ -123,29 +126,42 @@ export function apply(ctx: ClientContext): void {
       </article>
     }
 
-    // The topic always operates on the complete selection, including members hidden by a filter.
-    function master() {
-      const owner = 'topic:runtime'
-      const members = items?.filter(item => item.requests[owner] === 'run' || item.paused) ?? []
-      const checked = members.some(item => item.requests[owner] === 'run')
-      const selected = members.filter(item => checked ? item.requests[owner] === 'run' : item.paused)
-      return <label data-action="runtime-master">
-        <span className="atlas-hint">{t(!selected.length ? 'choose' : checked ? 'pause' : 'resume')}</span>
-        <Switch checked={checked} label={t('runtime')}
-          disabled={!selected.length || !writable || busy || !!confirmation || selected.some(item => !knownState(item))}
-          onChange={next => void submit(selected.map(item => ({
-            leaf: item.leaf, owner, demand: next ? 'run' : 'release', revision: item.revisions[owner] ?? 0,
-            ...(!next && { paused: true }),
-          })))} />
+    function master(id: TopicId, rows: Item[]) {
+      const owner = topicOwner(id)
+      const { checked, changes } = topicSelection(items ?? [], owner)
+      const selection = rows.filter(item => changes.some(change => change.leaf === item.leaf))
+      const disabled = search.filtering || !changes.length || !writable || busy || !!confirmation
+        || selection.some(item => !knownState(item) || (!canInstall && item.actual === 'absent' && !checked))
+      const action = search.filtering ? t('filtered') : !changes.length ? t('choose') : checked ? t('pause')
+        : selection.some(item => item.paused) ? t('resume') : t('startDefaults')
+      return <label data-action={`${id}-master`}>
+        <span className="atlas-hint">{action}{!search.filtering && !!changes.length && ` (${changes.length})`}</span>
+        <Switch checked={checked} label={`${t(id)} · ${action}`} disabled={disabled}
+          onChange={() => { if (!disabled) void submit(changes) }} />
       </label>
     }
 
-    function section(id: keyof typeof sections) {
-      const rows = sections[id].map(leaf => items?.find(item => item.leaf === leaf))
+    function section(id: Section) {
+      const leaves = id === 'scenes' ? scenarioOnly : groups[topicOwner(id)]
+      const rows = leaves.map(leaf => items?.find(item => item.leaf === leaf))
         .filter((item): item is Item => !!item && search.hits.has(item.leaf))
-      return rows.length > 0 && <section>
-        <div className="atlas-line atlas-heading"><h3>{t(id)}</h3>{id === 'runtime' && master()}</div>
-        <div className="atlas-group">{rows.map(item => member(item, id === 'runtime'))}</div>
+      if (!rows.length) return null
+      const visible = search.filtering || !!expanded[id]
+      const listId = `${groupId}-${id}`
+      const issues = rows.filter(item => !['satisfied', 'idle', 'cleanup-candidate'].includes(item.status)).length
+      const heading = <>{t(id)}<span className="atlas-hint">{rows.length}</span>
+        {issues > 0 && <span className="atlas-warning">{t('attention')} {issues}</span>}</>
+      return <section key={id} data-section={id} aria-labelledby={`${listId}-title`}>
+        <div className="atlas-line atlas-heading">
+          <h3 id={`${listId}-title`}>{search.filtering ? heading :
+            <Button variant="ghost" size="sm" data-action={`${id}-expand`} className="atlas-expand"
+              aria-expanded={visible} aria-controls={listId}
+              onClick={() => setExpanded(current => ({ ...current, [id]: !current[id] }))}>
+              <IconChevronDownOutlineRegular size={14} aria-hidden />{heading}
+            </Button>}</h3>
+          {id !== 'scenes' && master(id, rows)}
+        </div>
+        <div className="atlas-group" id={listId} hidden={!visible}>{visible && rows.map(item => member(item, id))}</div>
       </section>
     }
 
@@ -164,7 +180,7 @@ export function apply(ctx: ClientContext): void {
       {busy && <progress aria-label={t('saving')} />}
       {!items && !readFailed && <div role="status">{t('loading')}</div>}
       {items && <MemberSearch search={search} t={t} />}
-      {section('runtime')}
+      {topics.map(section)}
       {section('scenes')}
       <Modal open={!!confirmation} title={t('review')} closeLabel={t('closeDialog')} onClose={cancel}
         footer={<>
@@ -172,7 +188,9 @@ export function apply(ctx: ClientContext): void {
           <Button variant="outline" size="sm" data-atlas-confirm="" disabled={busy || !canInstall || !writable}
             onClick={() => { if (confirmation) void submit(confirmation) }}>{t('confirm')}</Button>
         </>}>
-        {confirmation?.installs.map(name => <div key={name}><code style={{ overflowWrap: 'anywhere' }}>{name}</code></div>)}
+        {confirmation && <ul data-atlas-installs="" tabIndex={0} aria-label={t('review')}>
+          {confirmation.installs.map(name => <li key={name}><code>{name}</code></li>)}
+        </ul>}
       </Modal>
     </div>
   }

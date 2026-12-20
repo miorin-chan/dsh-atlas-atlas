@@ -19,7 +19,8 @@ async function send(signal: AbortSignal, command?: Command): Promise<Result> {
   if (result?.error) return result
   if (!response.ok || !Array.isArray(result?.items) || !result.items.every(isKnownItem)
       || (result.installs !== undefined && (!Array.isArray(result.installs) || !result.installs.every(name =>
-        result.items.some(item => item.packageName === name && item.status === 'install'))))) {
+        command?.action === 'preview' && result.items.some(item => item.packageName === name && item.status === 'install'
+          && command.changes.some(change => change.leaf === item.leaf)))))) {
     throw new Error('Invalid Atlas response')
   }
   return result

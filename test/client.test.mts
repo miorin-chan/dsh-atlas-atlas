@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import { createElement as h } from 'react'
 import { act, create } from 'react-test-renderer'
-import { catalog, ROUTE, type Command, type Item, type Leaf, type Result } from '../lib/requests.js'
+import { catalog, defaults, groups, ROUTE, type Command, type Item, type Leaf, type Result } from '../lib/requests.js'
 import { LABELS, type Language } from '../src/client/labels.ts'
 
 const globals = globalThis as Record<string, unknown>
@@ -21,7 +21,8 @@ const primitives = {
   Tooltip: ({ children }) => children,
   Input: ({ icon, ...props }) => h('input', props),
   Modal: ({ children, footer, open }) => open ? h('dialog', {}, children, footer) : null,
-  IconRightUpOutlineRegular: () => null, IconCloseOutlineRegular: () => null, IconSearchOutlineRegular: () => null,
+  IconChevronDownOutlineRegular: () => null, IconRightUpOutlineRegular: () => null,
+  IconCloseOutlineRegular: () => null, IconSearchOutlineRegular: () => null,
 }
 const plugin = registration!.factory(id => id === '@deepseek-ai/dsh-client-ui-primitives' ? primitives : require(id))
 
@@ -113,14 +114,18 @@ async function setup(t: TestContext, overrides: Item[] = [], view: 'page' | 'tab
   })
   const row = (leaf: Leaf) => renderer.root.findByProps({ 'data-leaf': leaf })
   const click = (node) => act(async () => { assert.ok(!node.props.disabled); node.props.onClick() })
-  const button = (leaf, action) => row(leaf).findAllByType('button').find(node =>
-    action === 'runtime' ? node.props.role === 'switch' : node.props['data-action'] === action)
-  return { ctx, opened, renderer, row, button, click, items, commands, reads, source }
+  const button = (leaf, action) => row(leaf).findByProps({ 'data-action': action }).findByType('button')
+  const control = (topic, action) => renderer.root.findByProps({ 'data-action': `${topic}-${action}` })
+  const master = topic => control(topic, 'master').findByType('button')
+  const expand = topic => click(control(topic, 'expand'))
+  const type = value => act(async () => renderer.root.findByType('input').props.onChange({ currentTarget: { value } }))
+  const leaves = () => renderer.root.findAllByType('article').map(node => node.props['data-leaf'])
+  return { ctx, opened, renderer, row, button, click, items, commands, reads, source, master, expand, leaves, type }
 }
 
 test('preview stays separate from actual state, cancel is read-only and apply sends only the confirmed package', async t => {
   const { renderer, button, click, items, commands, source, row } = await setup(t)
-  assert.equal(renderer.root.findAllByType('article').length, 7)
+  assert.equal(renderer.root.findAllByType('article').length, 4)
   assert.ok(renderer.root.findByProps({ 'data-action': 'runtime-master' }).findByType('button').props.disabled)
   const demand = { leaf: 'acp', owner: 'topic:runtime', demand: 'run', revision: 0 }
   const installs = [items[0].packageName]
@@ -142,10 +147,117 @@ test('preview stays separate from actual state, cancel is read-only and apply se
   assert.equal(button('byo', 'runtime').props['aria-checked'], false)
 })
 
+test('topic order and disclosures keep shared members on one row while showing all sources', async t => {
+  const { renderer, expand, leaves, row, button, commands, click } = await setup(t, [item('counts', {
+    status: 'satisfied', actual: 'running', requests: { user: 'keep', 'topic:list': 'run', 'scenario:focus': 'run', 'scenario:background': 'run' },
+    revisions: { user: 3, 'topic:list': 7, 'scenario:focus': 2, 'scenario:background': 1 },
+  })])
+  assert.deepEqual(renderer.root.findAllByType('section').map(section => section.props['data-section']), ['session', 'list', 'runtime', 'scenes'])
+  assert.deepEqual(leaves(), ['acp', 'byo', 'collapsed', 'quick'])
+  for (const topic of ['session', 'list']) {
+    const toggle = renderer.root.findByProps({ 'data-action': `${topic}-expand` })
+    const panel = renderer.root.findByProps({ id: toggle.props['aria-controls'] })
+    assert.equal(toggle.props['aria-expanded'], false)
+    assert.equal(panel.props.hidden, true)
+    await expand(topic)
+    assert.equal(toggle.props['aria-expanded'], true)
+    assert.equal(panel.props.hidden, false)
+  }
+  assert.deepEqual(leaves(), [...groups['topic:session'], ...groups['topic:list'], 'acp', 'byo', 'collapsed', 'quick'])
+  assert.deepEqual(leaves().sort(), Object.keys(catalog).sort())
+  const summary = row('counts').findByProps({ 'data-sources': '' }).children.join('')
+  for (const label of ['listName', 'focus', 'background']) assert.ok(summary.includes(LABELS.zh[label]))
+  assert.equal(button('counts', 'list').props['aria-checked'], true)
+  assert.equal(button('counts', 'keep').props['aria-pressed'], true)
+  assert.equal(button('counts', 'run').props['aria-pressed'], false)
+  assert.equal(row('quick').findAllByProps({ role: 'switch' }).length, 0)
+  assert.equal(commands.length, 0)
+  await click(button('counts', 'list'))
+  assert.deepEqual(commands.at(-1), { action: 'apply', changes: [{ leaf: 'counts', owner: 'topic:list', demand: 'release', revision: 7 }], installs: [], stops: [] })
+  await click(button('history', 'session'))
+  assert.deepEqual(commands.at(-1).changes, [{ leaf: 'history', owner: 'topic:session', demand: 'run', revision: 0 }])
+})
+
+for (const id of ['list', 'session'] as const) test(`${id} master previews defaults and only installs missing members after confirmation`, async t => {
+  const owner = `topic:${id}` as const
+  const shared = id === 'list' ? 'counts' : 'history'
+  const { renderer, click, master, items, source, commands } = await setup(t, [item(shared, {
+    requests: { user: 'run', 'scenario:focus': 'run' }, actual: 'running', status: 'satisfied', revisions: { [owner]: 2, user: 5 },
+  })])
+  const changes = defaults[owner].map(leaf => ({ leaf, owner, demand: 'run', revision: leaf === shared ? 2 : 0 }))
+  const installs = defaults[owner].filter(leaf => leaf !== shared).map(leaf => `@miorin/${catalog[leaf]}`)
+  assert.equal(changes.length, id === 'list' ? 9 : 14)
+  assert.ok(!changes.some(c => c.leaf === 'whale'))
+  source.respond = cmd => cmd.action === 'preview'
+    ? { items: items.map(it => installs.includes(it.packageName) ? { ...it, status: 'install' } : it), installs }
+    : { items }
+  assert.equal(master(id).props['aria-checked'], false)
+  await click(master(id))
+  assert.deepEqual(commands, [{ action: 'preview', changes }])
+  const dialog = renderer.root.findByProps({ 'data-atlas-installs': '' })
+  assert.equal(dialog.props.tabIndex, 0)
+  assert.deepEqual(dialog.findAllByType('code').map(el => el.children[0]), installs)
+  await click(renderer.root.findByProps({ 'data-atlas-cancel': '' }))
+  assert.equal(commands.length, 1)
+  await click(master(id))
+  await click(renderer.root.findByProps({ 'data-atlas-confirm': '' }))
+  assert.deepEqual(commands.at(-1), { action: 'apply', changes, installs, stops: [] })
+})
+
+test('a topic can resume its own paused optional member without enabling defaults or borrowing other topics', async t => {
+  const { click, master, commands } = await setup(t, [
+    item('history', { actual: 'stopped', paused: true, revisions: { 'topic:session': 2 } }),
+    item('whale', { actual: 'stopped', paused: true, revisions: { 'topic:list': 6 } }),
+  ])
+  assert.equal(master('runtime').props.disabled, true)
+  await click(master('list'))
+  assert.deepEqual(commands[0], { action: 'preview', changes: [{ leaf: 'whale', owner: 'topic:list', revision: 6, demand: 'run' }] })
+})
+
+test('topic activation requires permission for missing members, while installed selections can still be paused', async t => {
+  const { click, master, commands } = await setup(t, [item('history', {
+    actual: 'running', status: 'satisfied', requests: { 'topic:session': 'run', user: 'run' }, revisions: { 'topic:session': 1 },
+  })], 'page', 'pluginManager/installBundle')
+  assert.equal(master('list').props.disabled, true)
+  assert.equal(master('session').props.disabled, false)
+  await click(master('session'))
+  assert.deepEqual(commands.at(-1), { action: 'apply', changes: [
+    { leaf: 'history', owner: 'topic:session', revision: 1, demand: 'release', paused: true },
+  ], installs: [], stops: [] })
+})
+
+test('conflicts block affected defaults only and remain discoverable in collapsed headings', async t => {
+  const { master, renderer } = await setup(t, [item('whale', { status: 'conflict' }), item('history', { status: 'unverified' })])
+  assert.equal(master('list').props.disabled, false)
+  assert.equal(master('session').props.disabled, true)
+  assert.equal(renderer.root.findAllByProps({ className: 'atlas-warning' }).length, 2)
+})
+
+test('search and status filters expose hidden matches without permitting topic edits or changing disclosures', async t => {
+  const { click, master, renderer, expand, leaves, type, commands } = await setup(t, [
+    item('history', { actual: 'running', status: 'satisfied', requests: { 'topic:session': 'run' } }),
+  ])
+  await expand('list')
+  await type('会话模块化改良计划 rename')
+  assert.deepEqual(leaves(), ['history'])
+  assert.ok(master('session').props.disabled)
+  await type('リストのモジュール型改善計画')
+  assert.deepEqual(leaves(), [...groups['topic:list']])
+  assert.ok(master('list').props.disabled)
+  await type('')
+  await click(renderer.root.findByProps({ 'data-search-filter': 'enabled' }))
+  assert.deepEqual(leaves(), ['history'])
+  assert.ok(master('session').props.disabled)
+  await click(renderer.root.findByProps({ 'data-search-filter': 'all' }))
+  assert.deepEqual(leaves(), [...groups['topic:list'], 'acp', 'byo', 'collapsed', 'quick'])
+  assert.deepEqual(commands, [])
+})
+
 test('independent edits carry only user revision, including a stale edit while two scenarios share a leaf', async t => {
-  const { row, renderer, source, click, commands, button, items } = await setup(t, [item('counts', {
+  const { row, renderer, source, click, commands, button, items, expand } = await setup(t, [item('counts', {
     actual: 'running', status: 'satisfied', requests: { 'scenario:background': 'run', 'scenario:focus': 'run' }, revisions: { user: 5 },
   })])
+  await expand('list')
   const summary = JSON.stringify(renderer.toJSON())
   for (const key of ['focus', 'background', 'together']) assert.ok(summary.includes(LABELS.zh[key]))
   await click(button('counts', 'keep'))
@@ -165,7 +277,7 @@ test('manual stops preserve the runtime request and use the tab return path whil
   ])
   assert.equal(button('acp', 'runtime').props['aria-checked'], true)
   assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.manual))
-  assert.equal(button('acp', 'retry'), undefined)
+  assert.equal(row('acp').findAllByProps({ 'data-action': 'retry' }).length, 0)
   await click(button('acp', 'detail'))
   assert.deepEqual(opened, ['@miorin/dsh-acp-agents'])
   const type = value => act(async () => renderer.root.findByType('input').props.onChange({ currentTarget: { value } }))
@@ -174,7 +286,7 @@ test('manual stops preserve the runtime request and use the tab return path whil
   assert.equal(row('byo').props['data-status'], 'conflict')
   await type('')
   await click(renderer.root.findByProps({ 'data-search-filter': 'notInstalled' }))
-  assert.equal(renderer.root.findAllByType('article').length, 4)
+  assert.equal(renderer.root.findAllByType('article').length, Object.keys(catalog).length - 3)
   await click(renderer.root.findByProps({ 'data-search-filter': 'disabled' }))
   assert.equal(renderer.root.findAllByType('article').length, 1)
   assert.equal(commands.length, 0)
@@ -210,13 +322,19 @@ test('an unrecognized install target in a preview cannot open the confirmation d
   assert.equal(commands.length, 1)
   assert.equal(renderer.root.findAllByType('dialog').length, 0)
   assert.equal(renderer.root.findByProps({ 'data-atlas-error': 'failed' }).children[0], LABELS.zh.failed)
+  const unrelated = item('whale', { status: 'install' })
+  source.respond = () => ({ items: [unrelated], installs: [unrelated.packageName] })
+  await click(button('acp', 'runtime'))
+  assert.equal(renderer.root.findAllByType('dialog').length, 0)
+  assert.deepEqual(commands.map(command => command.action), ['preview', 'preview'])
 })
 
 test('an open panel rereads source-only changes even when the same leaf stays running', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { renderer, items, reads, commands } = await setup(t, [item('counts', {
+  const { renderer, items, reads, commands, expand } = await setup(t, [item('counts', {
     status: 'satisfied', actual: 'running', requests: { 'scenario:focus': 'run' },
   })])
+  await expand('list')
   assert.equal(reads.length, 1)
   assert.ok(!JSON.stringify(renderer.toJSON()).includes(LABELS.zh.together))
   items.find(it => it.leaf === 'counts')!.requests['scenario:background'] = 'run'
@@ -228,14 +346,16 @@ test('an open panel rereads source-only changes even when the same leaf stays ru
 
 test('runtime master pauses the full selection, preserves a direct run and resumes the remembered members', async t => {
   const owner = 'topic:runtime'
-  const { renderer, items, source, click, commands } = await setup(t, [
+  const { renderer, items, source, click, commands, type } = await setup(t, [
     item('acp', { status: 'satisfied', actual: 'running', requests: { [owner]: 'run' }, revisions: { [owner]: 2 } }),
     item('byo', { status: 'satisfied', actual: 'running', requests: { [owner]: 'run', user: 'run' }, revisions: { [owner]: 4 } }),
     item('counts', { status: 'stop', actual: 'running' }),
   ])
-  await act(async () => renderer.root.findByType('input').props.onChange({ currentTarget: { value: 'ACP' } }))
+  await type('ACP')
   assert.equal(renderer.root.findAllByType('article').length, 1)
   const master = () => renderer.root.findByProps({ 'data-action': 'runtime-master' }).findByType('button')
+  assert.ok(master().props.disabled)
+  await type('')
   source.respond = cmd => {
     if (cmd.action === 'retry') throw new Error('unexpected retry')
     const pause = !!cmd.changes[0].paused
