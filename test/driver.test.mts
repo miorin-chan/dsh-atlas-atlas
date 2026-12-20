@@ -26,6 +26,7 @@ function fixture(bundles: object[], plugins: object[], application: ChangeResult
   const manager = {
     async listBundles(...args: unknown[]) { calls.push(['bundles', ...args]); return bundles },
     async listPlugins() { calls.push(['plugins']); return plugins },
+    async removeBundle(...args: unknown[]) { calls.push(['remove', ...args]); return { application } },
     async installBundle(...args: unknown[]) { calls.push(['install', ...args]); return { application } },
     async setBundleEnabled(...args: unknown[]) { calls.push(['select', ...args]); return { application } },
   } as unknown as Parameters<typeof createDriver>[0]
@@ -100,6 +101,38 @@ test('broken declarations, missing runtime entries and stale activations cannot 
     assert.equal((await driver.read()).quick, 'unverified')
     assert.deepEqual(calls, [['bundles'], ['plugins']])
   }
+})
+
+const stopped = { ...direct, enabled: false, official: false, optional: false, removable: true, overrides: [],
+  rows: [{ rowId: row.rowId, moduleName: name }] }
+
+test('cleanup passes only a confirmed catalog package to the native profile manager', async () => {
+  for (const spec of [{ source: 'link:/example' }, { source: 'file:/example' }, { source: `${name}@0.1.4`, update: 'registry' }]) {
+    const { calls, driver } = fixture([{ ...stopped, ...spec }], [])
+    const { quick } = await driver.read()
+    assert.ok(quick && typeof quick === 'object')
+    assert.equal(quick.removal, 'update' in spec ? 'registry' : 'local')
+    await driver.remove('quick', quick, () => { calls.push(['authorize']) })
+    assert.deepEqual(calls, [['bundles'], ['plugins'], ['bundles'], ['plugins'], ['authorize'], ['remove', name]])
+  }
+})
+
+test('cleanup refuses new providers, live entries, foreign patches, unsupported sources and protected dependencies', async () => {
+  const { quick } = await fixture([stopped], []).driver.read()
+  assert.ok(quick && typeof quick === 'object' && quick.removal)
+  for (const bundles of [
+    [stopped, stopped], [stopped, { name: 'other', rows: [], enabled: true, overrides: [row.rowId] }],
+    ...[{ enabled: true }, { removable: false }, { official: true }, { optional: true }, { readOnlyReason: 'management-required' },
+      { availability: 'installation' }, { source: 'file:../other' }, { source: `${name}@npm:other` }, { source: 'link:/another' },
+      { version: '1.0.0' }, { rows: [row] }, { overrides: ['other'] }, { installed: false }].map(change => [{ ...stopped, ...change }]),
+  ]) {
+    const { driver, calls } = fixture(bundles, [])
+    await assert.rejects(driver.remove('quick', quick, () => assert.fail()), { message: 'unverified' })
+    assert.deepEqual(calls, [['bundles'], ['plugins']])
+  }
+  const { driver, calls } = fixture([stopped], [active])
+  await assert.rejects(driver.remove('quick', quick, () => assert.fail()), { message: 'unverified' })
+  assert.deepEqual(calls, [['bundles'], ['plugins']])
 })
 
 test('install uses the host target and compatibility checks without activation, exemptions or removal', async () => {

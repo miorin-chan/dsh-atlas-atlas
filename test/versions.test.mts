@@ -15,6 +15,7 @@ function fixture() {
   const store = { read: () => structuredClone(data), save: (next: Saved) => { data = structuredClone(next) } }
   const queries: Leaf[] = [], writes: Leaf[] = []
   const driver: Driver = {
+    async remove() { throw new Error('unexpected removal') },
     async read() { return structuredClone(rows) },
     async install() { assert.fail('version review never installs a new member') },
     async select() { assert.fail('version changes never amend requests') },

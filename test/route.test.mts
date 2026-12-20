@@ -25,6 +25,7 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   })
   let route: { path: string; methods: string[]; fetch(request: Request): Promise<Response> }
   const scope = {
+    on(event: string) { assert.equal(event, 'plugin-manager/operation') },
     get(service: string) { assert.equal(service, 'speechToText'); return undefined },
     profileContext: { dir, installAnchor: dir },
     connection: { fetch: { register(value: typeof route) { route = value } } },
@@ -63,4 +64,53 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   const retry = await post(JSON.stringify({ action: 'resume', id: batch.id, installs: [name], stops: [] }))
   assert.equal((await retry.json()).error, 'restart-required')
   assert.equal(calls.length, 2)
+})
+
+test('native management activity invalidates confirmations even when the bundle looks unchanged', async t => {
+  const parent = realpathSync(tmpdir())
+  const dir = mkdtempSync(join(parent, 'atlas-route-'))
+  t.after(() => {
+    assert.equal(realpathSync(dir), dir)
+    assert.equal(dirname(dir), parent)
+    assert.match(dir, /\/atlas-route-\w+$/)
+    rmSync(dir, { recursive: true })
+  })
+  const name = '@miorin/dsh-workspace-switcher'
+  const bundle = { name, version: '0.1.0', availability: 'profile', installed: true, enabled: false, official: false,
+    optional: false, removable: true, source: 'link:/local', rows: [{ rowId: 'workspace-switcher', moduleName: name }], overrides: [] }
+  let route: { fetch(request: Request): Promise<Response> }
+  let notify: (operation: object) => void
+  let calls = 0
+  const scope = {
+    on(event: string, callback: typeof notify) { assert.equal(event, 'plugin-manager/operation'); notify = callback },
+    get() { return undefined }, profileContext: { dir }, effect: (run: () => void) => run(),
+    connection: { fetch: { register(value: typeof route) { route = value } } },
+    pluginManager: { listBundles: () => [bundle], listPlugins: () => [], removeBundle() { calls++ } },
+  }
+  apply({ inject: (_services: string[], run: (scope: object) => void) => run(scope) })
+  const post = async (command: object) => (await route.fetch(new Request(`https://fixture.invalid${ROUTE}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command),
+  }))).json()
+  const preview = async () => (await post({ action: 'cleanup' })).cleanup
+  assert.equal((await preview()).rows[0].reason, 'requested')
+  await post({ action: 'apply', changes: [{ leaf: 'quick', owner: 'user', demand: 'release', revision: 1 }] })
+  const { token } = await preview()
+  const change = { id: 'first', reason: 'bundle', target: name }
+  notify!({ ...change, phase: 'started' })
+  assert.equal((await preview()).rows[0].reason, 'busy')
+  notify!({ ...change, phase: 'settled', application: 'applied' })
+  assert.equal((await post({ action: 'remove', token, leaves: ['quick'] })).error, 'stale')
+  assert.equal((await preview()).rows[0].reason, 'ready')
+  notify!({ ...change, id: 'second', target: '@miorin/dsh-session-unread', phase: 'unknown' })
+  assert.equal((await preview()).rows[0].reason, 'ready')
+  notify!({ ...change, id: 'third', phase: 'settled', application: 'restart-required' })
+  assert.equal((await preview()).rows[0].reason, 'busy')
+  const badge = { ...bundle, name: '@miorin/dsh-workspace-title-badge' }
+  badge.rows = [{ rowId: 'workspace-title-badge', moduleName: badge.name }]
+  scope.pluginManager.listBundles = () => [bundle, badge]
+  await post({ action: 'apply', changes: [{ leaf: 'badge', owner: 'user', demand: 'release', revision: 1 }] })
+  assert.equal((await preview()).rows[1].reason, 'ready')
+  notify!({ ...change, id: 'fourth', target: null, phase: 'unknown' })
+  assert.equal((await preview()).rows[1].reason, 'busy')
+  assert.equal(calls, 0)
 })

@@ -71,10 +71,19 @@ export type SkipReason = 'current' | 'local' | 'unverified' | 'override' | 'busy
 export type VersionChange = { leaf: Leaf; from: string; to: string; kind: Direction; missing?: true }
 export type VersionRow = VersionChange | { leaf: Leaf; from?: string; kind: 'skip'; reason: SkipReason }
 export interface VersionReview { token: string; rows: VersionRow[]; id?: string }
-export type Operation = 'install' | 'start' | 'stop' | 'align'
+export type CleanupReason = 'ready' | 'requested' | 'running' | 'busy' | 'changed' | 'unverified'
+export interface CleanupRow {
+  leaf: Leaf
+  reason: CleanupReason
+  source?: 'registry' | 'local' | 'other'
+  version?: string
+}
+export interface CleanupReview { token: string; rows: CleanupRow[]; id?: string }
+export type Operation = 'install' | 'start' | 'stop' | 'align' | 'remove'
 export interface BatchStep {
   leaf: Leaf
   version?: Omit<VersionChange, 'leaf'>
+  cleanup?: true
   state: Operation | 'pending' | 'done' | 'failed' | 'restart-required' | 'blocked'
 }
 export interface Batch {
@@ -87,6 +96,7 @@ export interface Snapshot { items: Item[]; batches?: Batch[] }
 export type Failure = 'invalid' | 'stale' | 'confirmation' | 'failed' | 'restart-required' | 'unverified' | 'conflict' | 'read-only' | 'voiceRequired'
 export interface Result extends Snapshot {
   review?: VersionReview
+  cleanup?: CleanupReview
   error?: Failure
   undo?: Change[]
   installs?: string[]
@@ -94,6 +104,8 @@ export interface Result extends Snapshot {
 export type Command = { action: 'preview' | 'apply'; changes: Change[]; installs?: string[]; stops?: Leaf[] }
   | { action: 'versions'; id?: string }
   | { action: 'align'; token: string }
+  | { action: 'cleanup'; id?: string }
+  | { action: 'remove'; token: string; leaves: Leaf[] }
   | { action: 'retry'; leaf: Leaf; installs?: string[] }
   | { action: 'cancel'; id: string }
   | { action: 'resume'; id: string; installs: string[]; stops: Leaf[] }

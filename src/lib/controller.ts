@@ -1,13 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { confirmCleanup, reviewCleanup, type CleanupApproval, type NativeRevision, type Removal } from './cleanup.js'
 import { aligned, operation, recover, startBatch, validBatches, validId, verified, visible, type Journal, type Saved } from './progress.js'
 import { confirmVersions, reviewVersions, type Approval, type Approved, type Phase, type Target } from './versions.js'
-import { catalog, groups, isTopic, type Change, type Command, type Failure, type Item, type Leaf, type Result, type Status } from './requests.js'
+import { catalog, groups, isTopic, type Change, type CleanupRow, type Command, type Failure, type Item, type Leaf, type Result, type Status } from './requests.js'
 
-export type Installed = { source: string; active: boolean; rowDisabled: boolean; version?: string; registry?: boolean; incompatible?: true }
+export type Installed = {
+  source: string; active: boolean; rowDisabled: boolean; version?: string; registry?: boolean; incompatible?: true
+  removal?: CleanupRow['source']
+}
 export type Inventory = Installed | null | 'conflict' | 'unverified'
 export interface Driver {
   read(): Promise<Record<Leaf, Inventory>>
+  remove(leaf: Leaf, before: Installed, authorize: () => void): Promise<void>
   install(leaf: Leaf, prepared?: (source: string) => void): Promise<void>
   select(leaf: Leaf, enabled: boolean): Promise<void>
   resolve(leaf: Leaf): Promise<Target>
@@ -39,8 +44,11 @@ function revision(n: unknown): n is number {
 }
 function validCommand(value: unknown): value is Command {
   if (!object(value)) return false
-  if (value.action === 'versions') return (value.id === undefined || validId(value.id))
+  if (value.action === 'cleanup' || value.action === 'versions') return (value.id === undefined || validId(value.id))
     && Object.keys(value).every(key => key === 'action' || key === 'id')
+  if (value.action === 'remove') return validId(value.token) && Object.keys(value).length === 3
+    && Array.isArray(value.leaves) && value.leaves.length > 0 && value.leaves.length <= leaves.length
+    && value.leaves.every(leaf => leaves.includes(leaf)) && new Set(value.leaves).size === value.leaves.length
   if (value.action === 'align') return validId(value.token) && Object.keys(value).length === 2
   if (value.action === 'cancel') return validId(value.id) && Object.keys(value).every(key => key === 'action' || key === 'id')
   if (value.installs !== undefined && (!Array.isArray(value.installs) || value.installs.length > leaves.length
@@ -71,6 +79,7 @@ function validRecord(leaf: Leaf, state: unknown): state is RecordState {
     && Object.entries(requests).every(([owner, v]) => Object.hasOwn(revisions, owner) && v !== 'release' && allowed(leaf, owner, v))
     && (observed === null || (object(observed) && typeof observed.source === 'string' && !!observed.source
       && (observed.registry === undefined || typeof observed.registry === 'boolean')
+      && (observed.removal === undefined || observed.removal === 'registry' || observed.removal === 'local' || observed.removal === 'other')
       && (observed.incompatible === undefined || observed.incompatible === true)
       && (observed.version === undefined || typeof observed.version === 'string')
       && typeof observed.active === 'boolean' && typeof observed.rowDisabled === 'boolean'))
@@ -132,19 +141,21 @@ function stage(ledger: Ledger, inventory: Record<Leaf, Inventory>, changes: Chan
 function failure(error: unknown): Failure {
   const message = error instanceof Error ? error.message : ''
   switch (message) {
-    case 'stale': case 'unverified': case 'conflict': case 'restart-required': case 'read-only': case 'voiceRequired': return message
+    case 'confirmation': case 'stale': case 'unverified': case 'conflict': case 'restart-required': case 'read-only': case 'voiceRequired': return message
     default: return 'failed'
   }
 }
 
-export function createController(store: Store, driver: Driver, voiceReady: () => boolean, boot: string = randomUUID()) {
+export function createController(store: Store, driver: Driver, voiceReady: () => boolean, boot: string = randomUUID(),
+  native: NativeRevision = () => 0) {
   let disposed = false
   function checkActive() {
     if (disposed) throw new Error('read-only')
   }
-  type Run = { saved: Saved; inventory: Record<Leaf, Inventory>; batch: Journal; approval?: Approval; checking?: Leaf }
+  type Run = { saved: Saved; inventory: Record<Leaf, Inventory>; batch: Journal; approval?: Approval; checking?: Leaf; cleanup?: CleanupApproval }
   // Only the random approval id crosses the wire. Never store a registry URL in the profile.
   const approvals = new Map<string, Approval>()
+  const cleanups = new Map<string, CleanupApproval>()
   let active: Run | undefined
   let tail = Promise.resolve()
   const readers = new Set<(result: Result) => void>()
@@ -198,6 +209,9 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
   }
   function cancel(id: string): Result {
     if (disposed || !active || active.batch.id !== id) return { error: 'stale', items: [] }
+    if (active.cleanup) {
+      try { verifyCleanupLedger(active.saved) } catch { return { error: 'unverified', items: [] } }
+    }
     active.batch.state = 'cancelling'
     try { store.save(active.saved) } catch { return { error: 'failed', items: [] } }
     return resultOf(active.saved, active.inventory)
@@ -252,6 +266,44 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
     delete batch.write
     store.save(saved)
   }
+  // Never write our checkpoint over a newer ledger from another Host or a damaged record.
+  class CleanupConflict extends Error {}
+  function verifyCleanupLedger(saved: Saved) {
+    try {
+      if (isDeepStrictEqual(readLedger(store.read()), saved)) return
+    } catch { /* preserve the unreadable record */ }
+    throw new CleanupConflict('unverified')
+  }
+  async function remove(job: Run, step: Journal['steps'][number], approved: Removal) {
+    const { saved, batch } = job
+    const { leaf } = step
+    const { before } = approved
+    const record = saved.leaves[leaf]!
+    job.inventory = await driver.read()
+    checkActive()
+    if (batch.state === 'cancelling') return
+    verifyCleanupLedger(saved)
+    if (!isDeepStrictEqual(job.inventory[leaf], before) || native(leaf) !== approved.native) throw new Error('unverified')
+    step.state = 'remove'
+    batch.write = { leaf, action: 'remove', source: before.source }
+    store.save(saved)
+    await driver.remove(leaf, before, () => {
+      checkActive()
+      verifyCleanupLedger(saved)
+      if (native(leaf) !== approved.native || Object.keys(record.requests).length
+        || !isDeepStrictEqual(record.revisions, approved.revisions)) throw new Error('unverified')
+    })
+    checkActive()
+    job.inventory = await driver.read()
+    checkActive()
+    verifyCleanupLedger(saved)
+    if (job.inventory[leaf] !== null) throw new Error('unverified')
+    // Keep revision tombstones and the paused topic selection for the next explicit request.
+    record.observed = null
+    step.state = 'done'
+    delete batch.write
+    store.save(saved)
+  }
   async function run(job: Run, installs: string[], stops: Leaf[], undo: Change[]): Promise<Result> {
     const { batch, saved } = job
     active = job
@@ -263,6 +315,11 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
         if (step.state !== 'pending') continue
         current = step
         const { leaf } = step
+        if (step.cleanup) {
+          if (batch.state === 'cancelling') break
+          await remove(job, step, job.cleanup!.work.get(leaf)!)
+          continue
+        }
         if (step.version) {
           if (batch.state === 'cancelling') break
           await replace(job, step, job.approval!.work.get(leaf)!)
@@ -309,6 +366,8 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
     } catch (error) {
       // Unloading is not cancellation. Leave the last durable checkpoint to the next controller.
       if (disposed) return { items: [], error: 'read-only' }
+      if (error instanceof CleanupConflict) return { items: [], error: 'unverified' }
+      if (job.cleanup) verifyCleanupLedger(saved)
       batch.error = failure(error)
       batch.state = batch.error === 'restart-required' ? 'restart-required' : 'failed'
       if (current) current.state = batch.state
@@ -327,6 +386,25 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
     const { saved } = load(inventory)
     const ledger = saved.leaves
     const current = describe(structuredClone(ledger), inventory)
+    if (input.action === 'cleanup') {
+      const { cleanup, approval } = reviewCleanup(saved, inventory, current, native, input.id)
+      if (approval.work.size) {
+        if (cleanups.size >= 16) cleanups.delete(cleanups.keys().next().value!)
+        cleanups.set(cleanup.token, approval)
+      }
+      return { ...resultOf(saved, inventory), cleanup }
+    }
+    if (input.action === 'remove') {
+      const approval = cleanups.get(input.token)
+      cleanups.delete(input.token)
+      if (!approval) return { error: 'stale', items: current }
+      const steps = confirmCleanup(approval, input.leaves, saved, inventory, current, native)
+      const work = steps.map(s => s.leaf)
+      const batch = startBatch(saved, new Set(work), work)!
+      batch.steps = steps
+      store.save(saved)
+      return run({ saved, inventory, batch, cleanup: approval }, [], [], [])
+    }
     if (input.action === 'align') {
       const approval = approvals.get(input.token)
       approvals.delete(input.token)
@@ -343,7 +421,7 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
       return run({ saved, inventory, batch, approval }, [], [], [])
     }
     const resumed = input.action === 'resume' ? saved.batches.find(b => b.id === input.id) : undefined
-    if (input.action === 'resume' && (!resumed || resumed.steps[0].version)) return { error: 'stale', items: current }
+    if (input.action === 'resume' && (!resumed || resumed.steps[0].version || resumed.steps[0].cleanup)) return { error: 'stale', items: current }
     const undo = stage(ledger, inventory, input.action === 'apply' || input.action === 'preview' ? input.changes : [])
     if (!undo) return { error: 'stale', items: current }
     const touched = new Set(input.action === 'retry' ? [input.leaf] : resumed
@@ -376,11 +454,12 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
   async function submit(input: unknown): Promise<Result> {
     if (!validCommand(input)) return { error: 'invalid', items: [] }
     if (input.action === 'cancel') return cancel(input.id)
+    if (active && (input.action === 'cleanup' || input.action === 'remove')) return { error: 'conflict', items: [] }
     if (input.action === 'versions') return previewVersions(input.id).catch(error => ({ error: failure(error), items: [] }))
     // A resume posted while cancellation is settling must not queue behind it and
     // immediately restart the work before the user has seen the verified remainder.
     if (input.action === 'resume' && active?.batch.id === input.id) return { error: 'stale', items: [] }
     return serial(() => execute(input))
   }
-  return { snapshot: read, submit, dispose() { disposed = true; approvals.clear() } }
+  return { snapshot: read, submit, dispose() { disposed = true; approvals.clear(); cleanups.clear() } }
 }

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveInstallSpec, resolveRegistryList } from '../lib/alignment.js'
 import { createController } from '../lib/controller.js'
-import { ROUTE, type Result } from '../lib/requests.js'
+import { ROUTE, catalog, type Result } from '../lib/requests.js'
 import { profileStore } from '../lib/store.js'
 import { createDriver } from './driver.js'
 
@@ -31,9 +31,27 @@ function reply(data: Result) {
 
 export function apply(ctx: Context): void {
   ctx.inject(['connection', 'pluginManager', 'profileContext'], scope => {
+    // Native operations can queue on the profile lock before a new selection is visible.
+    // Unknown targets (including local specs and individual rows) guard the whole profile.
+    const pending = new Set<string>()
+    const unresolved = new Set<string>()
+    const revisions = new Map<string, number>()
+    scope.on('plugin-manager/operation', event => {
+      if (event.phase === 'started') pending.add(event.id)
+      else {
+        pending.delete(event.id)
+        const target = event.reason === 'plugin' ? '*' : event.target ?? '*'
+        revisions.set(target, (revisions.get(target) ?? 0) + 1)
+        if (event.phase === 'unknown' || event.application === 'restart-required') unresolved.add(target)
+      }
+    })
     const installTarget = async (name: string) => resolveInstall(name, scope)
     const controller = createController(profileStore(scope.profileContext.dir), createDriver(scope.pluginManager, installTarget),
-      () => !!scope.get('speechToText'), String(performance.timeOrigin))
+      () => !!scope.get('speechToText'), String(performance.timeOrigin), leaf => {
+        const name = `@miorin/${catalog[leaf]}`
+        if (pending.size || unresolved.has('*') || unresolved.has(name)) return undefined
+        return (revisions.get(name) ?? 0) + (revisions.get('*') ?? 0)
+      })
     scope.effect(() => controller.dispose, 'Atlas batch lifetime')
     // Exact connection routes are owner-only. No path or registry is accepted from the browser.
     scope.effect(() => scope.connection.fetch.register({

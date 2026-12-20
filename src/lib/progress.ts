@@ -12,7 +12,7 @@ export interface Journal extends Batch {
 }
 export interface Saved { leaves: Ledger; batches: Journal[] }
 export const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
-export function operation(status: Status | BatchStep['state']): status is Exclude<Operation, 'align'> {
+export function operation(status: Status | BatchStep['state']): status is Exclude<Operation, 'align' | 'remove'> {
   return status === 'install' || status === 'start' || status === 'stop'
 }
 
@@ -28,20 +28,30 @@ export function validBatches(value: unknown, ledger: Ledger): value is Journal[]
     if (batch.state === 'restart-required' ? typeof batch.restartFrom !== 'string' || !batch.restartFrom : batch.restartFrom !== undefined) return false
     const write = batch.write
     const versions = batch.steps[0]?.version !== undefined
-    if (write !== undefined && (!(versions ? write?.action === 'align' && !!write.source && ['remove', 'install', 'restore'].includes(write.phase!)
+    const cleanup = batch.steps[0]?.cleanup === true
+    if (cleanup && versions) return false
+    if (write !== undefined && (!(cleanup ? write?.action === 'remove' && write.phase === undefined && !!write.source
+      && write.source === ledger[write.leaf]?.observed?.source
+      : versions ? write?.action === 'align' && !!write.source && ['remove', 'install', 'restore'].includes(write.phase!)
       : operation(write?.action) && write.phase === undefined) || !batch.steps.some(s => s?.leaf === write.leaf &&
       (s.state === write.action || s.state === 'failed' || s.state === 'restart-required'))
       || (write.source !== undefined && (typeof write.source !== 'string' || !write.source)))) return false
     return batch.steps.every(step => {
       if (typeof step?.leaf !== 'string' || !Object.hasOwn(ledger, step.leaf) || seen.has(step.leaf)) return false
       seen.add(step.leaf)
+      if (step.cleanup !== (cleanup ? true : undefined)) return false
+      if (cleanup) {
+        const { observed, requests, revisions } = ledger[step.leaf]!
+        if (Object.keys(requests).length || !Object.keys(revisions).length) return false
+        if (step.state === 'done' ? observed !== null : !observed || observed.active || observed.rowDisabled || observed.incompatible) return false
+      }
       if (versions ? !validChange(step.version) || Object.keys(step.version!).some(key => !['kind', 'from', 'to', 'missing'].includes(key))
         : step.version !== undefined) return false
       if (versions && step.state !== 'done') {
         const before = ledger[step.leaf]?.observed
         if (!before?.registry || before.version !== step.version!.from || before.rowDisabled) return false
       }
-      if (operation(step.state) || step.state === 'align') return write?.leaf === step.leaf && write.action === step.state
+      if (operation(step.state) || step.state === 'align' || step.state === 'remove') return write?.leaf === step.leaf && write.action === step.state
       return ['pending', 'done', 'failed', 'restart-required', 'blocked'].includes(step.state)
     })
   })
@@ -68,7 +78,15 @@ export function recover(saved: Saved, inventory: Record<Leaf, Inventory>, boot: 
   for (const batch of saved.batches) {
     if (batch.restartFrom === boot) continue
     const { write } = batch
-    if (write?.action === 'align') {
+    if (write?.action === 'remove') {
+      // An absent package closes only the matching write, never an unrelated native removal.
+      const record = saved.leaves[write.leaf]!
+      if (inventory[write.leaf] === null && record.observed?.source === write.source) {
+        record.observed = null
+        batch.steps.find(s => s.leaf === write.leaf)!.state = 'done'
+      }
+      delete batch.write
+    } else if (write?.action === 'align') {
       const step = batch.steps.find(s => s.leaf === write.leaf)!
       const record = saved.leaves[write.leaf]!
       const current = inventory[write.leaf]
@@ -96,6 +114,12 @@ export function recover(saved: Saved, inventory: Record<Leaf, Inventory>, boot: 
     for (const step of batch.steps) {
       if (step.state === 'done') continue
       const current = status(step.leaf)
+      if (step.cleanup) {
+        const actual = inventory[step.leaf]
+        const eligible = current === 'cleanup-candidate' && actual && typeof actual === 'object' && actual.removal
+        step.state = !eligible ? 'blocked' : step.state === 'failed' ? 'failed' : 'pending'
+        continue
+      }
       if (step.version) {
         const actual = inventory[step.leaf]
         const available = current === 'satisfied' || (current === 'unverified' && actual && typeof actual === 'object' && actual.incompatible)

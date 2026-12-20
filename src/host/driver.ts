@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type { BundleInfo, ChangeResult, PluginInfo } from '@deepseek-ai/dsh-plugin-manager'
@@ -20,7 +21,9 @@ function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): In
   if (bundles.some(other => other.enabled && other.name !== name &&
     other.rows.some(row => row.rowId === id || row.moduleName === name))) return 'conflict'
 
-  const bundle = bundles.find(item => item.name === name)
+  const matches = bundles.filter(item => item.name === name)
+  if (matches.length > 1) return 'conflict'
+  const [bundle] = matches
   const live = plugins.filter(plugin => plugin.moduleName === name || plugin.patchId === id)
   if (!bundle?.installed) {
     if (bundle?.enabled || bundle?.error || bundle?.availability === 'installation' || live.length) return 'unverified'
@@ -48,8 +51,13 @@ function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): In
 
   // A dependency spec can contain URL query credentials. Keep only its identity in the ledger.
   const source = identity(bundle.version, bundle.source)
+  const registry = bundle.update === 'registry' && bundle.source.startsWith(`${name}@`)
+  const local = /^(?:file|link):(.+)$/s.exec(bundle.source)
+  const kind = registry ? 'registry' : local && isAbsolute(local[1]) ? 'local' : bundle.update === 'git' ? 'other' : undefined
+  const removable = bundle.removable === true && bundle.official === false && bundle.optional === false && bundle.enabled === false
+    && !row.entryId && bundle.overrides?.length === 0 && !bundles.some(other => other.enabled && other.overrides?.includes(id))
   return { source, active: bundle.enabled && plugin.enabled, rowDisabled: bundle.enabled && !plugin.enabled,
-    version: bundle.version, registry: bundle.update === 'registry' && bundle.source.startsWith(`${name}@`) }
+    version: bundle.version, registry, ...(removable && kind && { removal: kind }) }
 }
 
 async function applied(operation: Promise<ChangeResult>): Promise<void> {
@@ -69,6 +77,13 @@ export function createDriver(
   }
   return {
     read,
+    async remove(leaf, before, authorize) {
+      if (!before.removal || before.active || before.rowDisabled || before.incompatible || !validVersion(before.version)
+        || !isDeepStrictEqual((await read())[leaf], before)) throw new Error('unverified')
+      authorize()
+      // Only the profile manager receives a catalog name. No filesystem deletion or implicit stop.
+      await applied(manager.removeBundle(packageName(leaf)))
+    },
     async resolve(leaf) {
       const name = packageName(leaf)
       const target = await installTarget(name)

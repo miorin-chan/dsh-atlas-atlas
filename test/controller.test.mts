@@ -19,6 +19,7 @@ function fixture(t: TestContext, voiceReady = () => true) {
   const inventory = Object.fromEntries(Object.keys(catalog).map(key => [key, null])) as Record<Leaf, Inventory>
   const writes: string[] = []
   const driver: Driver = {
+    async remove() { throw new Error('unexpected removal') },
     async resolve() { throw new Error('unexpected lookup') },
     async replace() { throw new Error('unexpected replacement') },
     async read() { return structuredClone(inventory) },
