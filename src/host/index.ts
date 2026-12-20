@@ -1,104 +1,52 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
-import { ALIGNMENT_ROUTE, buildAlignmentPlan, resolveAtlasInstallTarget, resolveRegistryList } from '../lib/alignment.js'
-import { AGGREGATES_ROUTE, ATLAS_BUNDLES, type Atlas } from '../lib/atlas.js'
-import { discoverInstalledAggregates, readDshRuntimeVersion } from '../lib/discover-aggregates.js'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { resolveInstallSpec, resolveRegistryList } from '../lib/alignment.js'
+import { createController } from '../lib/controller.js'
+import { ROUTE, type Result } from '../lib/requests.js'
+import { profileStore } from '../lib/store.js'
+import { createDriver } from './driver.js'
 
-// @deepseek-ai/dsh-app-boot@0.2.2-rc.5 exposes ctx.profileContext.dir and installAnchor on Host profiles.
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    profileContext: {
-      readonly dir: string
-      readonly installAnchor?: string
-    }
+    profileContext: { readonly dir: string; readonly installAnchor?: string }
   }
 }
 
-const reply = (value: unknown, status = 200) => Response.json(value, {
-  status,
-  headers: { 'Cache-Control': 'no-store' },
-})
+async function resolveInstall(name: string, scope: Context) {
+  const anchor = scope.profileContext.installAnchor
+  if (!anchor) throw new Error('unverified')
+  const file = anchor.endsWith('.json') ? anchor : join(anchor, 'package.json')
+  const { version } = JSON.parse(await readFile(file, 'utf8'))
+  if (typeof version !== 'string') throw new Error('unverified')
+  return resolveInstallSpec(name, version, resolveRegistryList(await scope.pluginManager.registries()))
+}
+
+function reply(data: Result) {
+  const status = !data.error ? 200 : data.error === 'invalid' ? 400 : data.error === 'failed' ? 500 : 409
+  return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
+}
 
 export function apply(ctx: Context): void {
   ctx.inject(['connection', 'pluginManager', 'profileContext'], scope => {
-    const profileDir = scope.profileContext.dir
-    const installAnchor = scope.profileContext.installAnchor
-
+    const installTarget = async (name: string) => resolveInstall(name, scope)
+    const controller = createController(profileStore(scope.profileContext.dir), createDriver(scope.pluginManager, installTarget))
+    // Exact connection routes are owner-only. No path or registry is accepted from the browser.
     scope.effect(() => scope.connection.fetch.register({
-      path: AGGREGATES_ROUTE,
-      methods: ['GET'],
-      requestBody: 'buffered',
-      async fetch() {
-        try {
-          const [aggregates, dshVersion] = await Promise.all([
-            discoverInstalledAggregates(scope.pluginManager, profileDir),
-            readDshRuntimeVersion(installAnchor),
-          ])
-          return reply({
-            ok: true,
-            value: aggregates,
-            ...(dshVersion !== undefined ? { dshVersion } : {}),
-          })
-        } catch (error) {
-          return reply({
-            ok: false,
-            error: 'discovery-failed',
-            detail: error instanceof Error ? error.message : String(error),
-          }, 500)
-        }
-      },
-    }), `${AGGREGATES_ROUTE}: browser read`)
-
-    scope.effect(() => scope.connection.fetch.register({
-      path: ALIGNMENT_ROUTE,
-      methods: ['GET'],
-      requestBody: 'buffered',
+      path: ROUTE, methods: ['GET', 'POST'], requestBody: 'buffered',
       async fetch(request) {
-        try {
-          const atlasParam = request?.url
-            ? new URL(request.url, 'http://127.0.0.1').searchParams.get('atlas')
-            : null
-          if (atlasParam !== null) {
-            if (!Object.prototype.hasOwnProperty.call(ATLAS_BUNDLES, atlasParam)) {
-              return reply({ ok: false, error: 'invalid-atlas' }, 400)
-            }
-            const [dshVersion, registries] = await Promise.all([
-              readDshRuntimeVersion(installAnchor),
-              scope.pluginManager.registries(),
-            ])
-            const target = await resolveAtlasInstallTarget({
-              atlas: atlasParam as Atlas,
-              ...(dshVersion !== undefined ? { dshVersion } : {}),
-              registries: resolveRegistryList(registries),
-            })
-            if ('incompatible' in target) {
-              return reply({ ok: false, error: 'no-compatible-version' }, 409)
-            }
-            return reply({ ok: true, value: target })
-          }
-          const dshVersion = await readDshRuntimeVersion(installAnchor)
-          if (dshVersion === undefined) {
-            return reply({ ok: false, error: 'dsh-version-unavailable' }, 500)
-          }
-          const [bundles, registries] = await Promise.all([
-            scope.pluginManager.listBundles(),
-            scope.pluginManager.registries(),
-          ])
-          const plan = await buildAlignmentPlan({
-            dshVersion,
-            bundles,
-            registries: resolveRegistryList(registries),
-          })
-          return reply({ ok: true, value: plan })
-        } catch (error) {
-          return reply({
-            ok: false,
-            error: 'alignment-check-failed',
-            detail: error instanceof Error ? error.message : String(error),
-          }, 500)
+        if (request.method === 'GET') return reply(await controller.snapshot())
+        if (request.method !== 'POST' || request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+          return reply({ items: [], error: 'invalid' })
         }
+        const body = await request.text()
+        if (body.length > 16384) return reply({ items: [], error: 'invalid' })
+        let input: unknown
+        try { input = JSON.parse(body) } catch { return reply({ items: [], error: 'invalid' }) }
+        return reply(await controller.submit(input))
       },
-    }), `${ALIGNMENT_ROUTE}: browser alignment check`)
+    }), 'Atlas requests')
   })
 }
