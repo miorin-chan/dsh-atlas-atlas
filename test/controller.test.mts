@@ -233,13 +233,21 @@ test('unknown owners, unrelated members, duplicate edits, invalid revisions and 
   const f = fixture(t)
   const c = run('counts', focus)
   for (const changes of [[{ ...c, owner: '__proto__' }], [{ ...c, leaf: 'acp' }], [{ ...c, demand: 'keep' }],
+    [{ ...c, demand: 'release', revision: 1, paused: true }],
+    [{ ...c, owner: 'topic:list', demand: 'release', paused: true }],
+    [{ ...c, owner: 'topic:list', revision: 1, paused: true }],
     [c, c], [{ ...c, revision: -1 }], [{ ...c, revision: 0.5 }], [{ ...c, leaf: ['counts'] }]]) {
     assert.equal((await f.host.submit({ action: 'apply', changes })).error, 'invalid')
   }
   f.inventory.counts = 'conflict'
   assert.equal((await f.apply([c])).error, 'conflict')
   const file = join(f.dir, 'atlas-requests.json')
-  for (const damaged of ['{', JSON.stringify({ version: 1, leaves: { counts: { observed: null, requests: { user: 'run' }, revisions: {} } } })]) {
+  const records = [
+    { observed: null, requests: { user: 'run' }, revisions: {} },
+    { observed: null, requests: {}, paused: true, revisions: { [focus]: 1 } },
+    { observed: null, requests: { 'topic:list': 'run' }, paused: true, revisions: { 'topic:list': 1 } },
+  ]
+  for (const damaged of ['{', ...records.map(counts => JSON.stringify({ version: 1, leaves: { counts } }))]) {
     writeFileSync(file, damaged)
     assert.equal((await f.apply([c])).error, 'unverified')
     assert.equal(readFileSync(file, 'utf8'), damaged)

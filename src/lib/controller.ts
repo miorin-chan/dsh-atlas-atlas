@@ -16,6 +16,8 @@ export interface Store {
   save(ledger: Ledger): void
 }
 const leaves = Object.keys(catalog) as Leaf[]
+// Each leaf may be edited once per requester, including the independent user.
+const maxChanges = Object.values(groups).reduce((count, members) => count + members.length, leaves.length)
 const packageName = (leaf: Leaf) => `@miorin/${catalog[leaf]}`
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -36,7 +38,7 @@ function validCommand(value: unknown): value is Command {
   if (value.action !== 'apply' && value.action !== 'preview') return false
   if (value.stops !== undefined && (!Array.isArray(value.stops) || !value.stops.every(leaf => leaves.includes(leaf)))) return false
   const seen = new Set<string>()
-  return Array.isArray(value.changes) && value.changes.length <= leaves.length * 4 && value.changes.every(entry => {
+  return Array.isArray(value.changes) && value.changes.length <= maxChanges && value.changes.every(entry => {
     if (!object(entry) || !leaves.includes(entry.leaf as Leaf) || !revision(entry.revision)
       || !allowed(entry.leaf as Leaf, entry.owner, entry.demand)) return false
     if (entry.paused !== undefined && (entry.paused !== true || !isTopic(entry.owner) || entry.demand !== 'release'

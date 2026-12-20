@@ -11,7 +11,8 @@ const pilot: Pilot = {
       const witness = await page.waitFor(`(() => {
         const panel = (${manager});
         const rows = [...(panel?.querySelectorAll('[data-leaf]') ?? [])];
-        if (!rows.some(row => row.dataset.leaf === 'acp') || !rows.some(row => row.dataset.leaf === 'counts')) return false;
+        if (!rows.some(row => row.dataset.leaf === 'acp') || !rows.some(row => row.dataset.leaf === 'quick')) return false;
+        if (!['session', 'list'].every(id => panel.querySelector('[data-action="' + id + '-master"]'))) return false;
         return rows.map(row => ({ leaf: row.dataset.leaf, state: row.dataset.actual, sources: row.querySelector('[data-sources]').innerText }));
       })()`)
       await revealTarget(page, manager)

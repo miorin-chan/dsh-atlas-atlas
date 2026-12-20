@@ -182,7 +182,8 @@ export function apply(ctx: ClientContext): void {
       {items && <MemberSearch search={search} t={t} />}
       {topics.map(section)}
       {section('scenes')}
-      <Modal open={!!confirmation} title={t('review')} closeLabel={t('closeDialog')} onClose={cancel}
+      <Modal open={!!confirmation} title={`${t('review')} (${confirmation?.installs.length ?? 0})`}
+        closeLabel={t('closeDialog')} onClose={cancel}
         footer={<>
           <Button variant="ghost" size="sm" data-modal-autofocus="" data-atlas-cancel="" onClick={cancel}>{t('cancel')}</Button>
           <Button variant="outline" size="sm" data-atlas-confirm="" disabled={busy || !canInstall || !writable}
