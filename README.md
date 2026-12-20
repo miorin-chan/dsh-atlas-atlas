@@ -39,6 +39,19 @@ Resume the unfinished steps and confirm any packages that are still missing.
 If DSH requires a restart, restart it first.
 Atlas checks the state and waits for you to continue.
 
+## Align installed versions
+
+Choose **Check versions** in either manager view.
+Atlas checks installed members against the current DSH release.
+Review the current and target versions, who requested each plugin and why any members were skipped.
+Closing the preview leaves versions unchanged.
+Opening a page or restarting DSH never starts a check.
+
+Save your work before confirming. DSH may briefly stop and reinstall a plugin during hot reload.
+Atlas keeps the previous selection and skips local links, manual overrides and active service providers.
+Cancel between members. After an interruption, review the remaining versions again before confirming.
+If a replacement stopped after removal, the review explicitly identifies the missing installation and its selection.
+
 ## Combine scenarios
 
 Open **Settings → Atlas** to combine a focused conversation layout with background work.
@@ -59,4 +72,3 @@ Withdrawing the last request leaves the plugin installed.
 You control removal through DSH.
 
 Atlas leaves older aggregate bundles alone and reports conflicts when another provider occupies the same plugin row.
-Bulk version alignment is still pending.
