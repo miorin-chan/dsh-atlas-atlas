@@ -6,8 +6,8 @@ Open **Plugins → Modules** to search independent plugins and compare requests 
 or run them with their actual state.
 Nine topics and two scenarios share 54 independent plugins.
 The unpublished manager 0.2.11 requires `@miorin/dsh-atlas-profile@0.1.4` for Settings.
-Update both together and reload open windows.
-This pair is incompatible with older aggregate bundles.
+Install only the manager. It supplies the matching Settings plugin.
+Reload open windows after updating. This pair is incompatible with older aggregate bundles.
 See the [isolated checks](docs/README.md#本地安装与开发检查) to try the pair in a disposable profile.
 
 ## Choose a topic

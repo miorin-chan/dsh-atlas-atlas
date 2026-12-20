@@ -10,7 +10,7 @@ test('bundles companion @miorin/dsh-atlas-profile in cordis.patch.yml without ad
     dependencies?: Record<string, string>
   }
   const patch = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
-  assert.deepEqual(Object.keys(pkg.dependencies ?? {}), ['@miorin/dsh-atlas-profile'])
+  assert.deepEqual(pkg.dependencies, { '@miorin/dsh-atlas-profile': '0.1.4' })
   assert.match(patch, /- id:\s*dsh-atlas-atlas\b/)
   assert.match(patch, /- id:\s*dsh-atlas-profile\b/)
   assert.match(patch, /name:\s*['"]@miorin\/dsh-atlas-profile['"]/)

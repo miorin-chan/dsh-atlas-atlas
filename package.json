@@ -2,7 +2,7 @@
   "name": "@miorin/dsh-atlas-atlas",
   "version": "0.2.11",
   "license": "MIT",
-  "description": "Install and manage Modular Improvement Plan bundles from one page.",
+  "description": "Manage independent plugins shared by Atlas topics and scenarios.",
   "type": "module",
   "keywords": [
     "deepseek-harness",
@@ -88,7 +88,7 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@miorin/dsh-atlas-profile": "0.1.3"
+    "@miorin/dsh-atlas-profile": "0.1.4"
   },
   "repository": {
     "type": "git",
