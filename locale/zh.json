@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "模块模块化改良计划",
-    "description": "在一处安装并分别启停模块化改良计划的成员包。",
+    "description": "按主题管理独立插件，查看哪些主题和场景在使用它们。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

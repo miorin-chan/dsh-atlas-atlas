@@ -1,2 +1,2 @@
-Veröffentlichte Bundles lassen sich über npm installieren; bestehende lokale Installationen bleiben erhalten.
-Beim Ausschalten bleibt das Bundle installiert.
+Wenn Sie ein Thema pausieren, bleiben Plugins aktiv, die ein anderes Thema oder Szenario noch benötigt.
+Auch nach dem Deaktivieren bleiben die Plugins installiert.

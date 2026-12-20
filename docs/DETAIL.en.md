@@ -1,3 +1,4 @@
-Choose high-level experience profiles in **Settings → Atlas**, or manage individual bundles here.
-Install published bundles from npm or reuse existing local installations.
-Turning a bundle off keeps it installed.
+When you pause a topic, plugins that another topic or scenario still needs keep running.
+Plugins stay installed after the last request to run them is withdrawn.
+
+[Read the user guide](https://github.com/miorin-chan/dsh-atlas-atlas/blob/main/README.md)

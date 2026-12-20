@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Gestor del plan de mejora modular",
-    "description": "Instale, active y desactive los paquetes del plan de mejora modular desde una sola página.",
+    "description": "Gestione los complementos independientes por tema y consulte qué temas y escenarios necesitan cada uno.",
     "detail": "docs/DETAIL.es.md"
   }
 }

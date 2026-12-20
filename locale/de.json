@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Verwaltung des modularen Verbesserungsplans",
-    "description": "Installieren und verwalten Sie die Bundles des modularen Verbesserungsplans auf einer Seite.",
+    "description": "Verwalten Sie eigenständige Plugins nach Thema und sehen Sie, welche Themen und Szenarien sie benötigen.",
     "detail": "docs/DETAIL.de.md"
   }
 }

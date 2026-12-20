@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Gerenciador do plano de melhoria modular",
-    "description": "Instale, ative e desative os bundles do plano de melhoria modular em uma só página.",
+    "description": "Gerencie plugins independentes por tema e veja quais temas e cenários precisam de cada um.",
     "detail": "docs/DETAIL.pt.md"
   }
 }

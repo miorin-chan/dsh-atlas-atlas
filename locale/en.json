@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Atlas Modular Improvement Plan",
-    "description": "Install and switch Modular Improvement Plan bundles on or off from one page.",
+    "description": "Manage independent plugins by topic and see which topics and scenarios need each one.",
     "detail": "docs/DETAIL.en.md"
   }
 }

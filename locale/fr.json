@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Gestionnaire du plan d’amélioration modulaire",
-    "description": "Installez, activez et désactivez les bundles du plan d’amélioration modulaire depuis une seule page.",
+    "description": "Gérez les extensions indépendantes par thème et voyez quels thèmes et scénarios en ont besoin.",
     "detail": "docs/DETAIL.fr.md"
   }
 }

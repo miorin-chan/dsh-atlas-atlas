@@ -1,2 +1,2 @@
-Instale os bundles publicados pelo npm ou reutilize instalações locais existentes.
-Ao desativar um bundle, ele permanece instalado.
+Ao pausar um tema, os plugins que outro tema ou cenário ainda precisa usar continuam ativos.
+Os plugins desativados permanecem instalados.
