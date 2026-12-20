@@ -4,7 +4,7 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-Nine topics and two scenarios share 54 independent plugins.
+The nine topics cover 54 independent plugins. You can also choose 32 of them in Settings.
 The unpublished manager 0.2.11 requires `@miorin/dsh-atlas-profile@0.1.4` for Settings.
 Install only the manager. It supplies the matching Settings plugin.
 Reload open windows after updating. This pair is incompatible with older aggregate bundles.
@@ -14,7 +14,7 @@ See the [isolated checks](docs/README.md#本地安装与开发检查) to try the
 
 Expand any topic to pick individual members, or use its switch to start with its default selection.
 Workspace selects five members including the workspace switcher.
-Visual selects three and leaves the subtle sidebar optional.
+Visual selects three. To collapse the left sidebar on startup, select **Subtle sidebar** at the end of Visual.
 Session selects all 14 members. List selects nine and leaves Whale post off until you choose it.
 Voice selects dictation refinement.
 To use Qwen3-ASR, first enable Voice input under **Plugins → Installed**.
@@ -69,12 +69,16 @@ Resuming a paused topic keeps your choices and asks before reinstalling missing 
 
 ## Combine scenarios
 
-Open **Settings → Atlas** to combine a focused conversation layout with background work.
-Adjust individual choices, review the effects, then apply.
-Both scenarios and List share the session counter.
-List also requests the background jobs sidebar, and Session requests title history.
-Select the workspace switcher in Workspace and the subtle sidebar in Visual to keep both
-after leaving the focus scenario.
+Open **Settings → Atlas** to find sessions quickly, switch between projects,
+review files and changes, or work in the background.
+Adjust individual choices under **Work habits**, review the effects, then apply.
+**Find sessions quickly** and **Work in the background** share the session counter with List.
+The background selection also uses **Activity hub** to display jobs from **Background jobs sidebar**.
+
+Choosing a scenario leaves your startup layout unchanged.
+When you select **Collapse on launch** in Settings, the manager lists **Startup layout**
+as a source for **Subtle sidebar**.
+
 Removing a scenario keeps a plugin running while another source requests it.
 Restoring your last change opens an editable draft.
 If another window changed the same request, reset the affected rows or discard the draft and select again.

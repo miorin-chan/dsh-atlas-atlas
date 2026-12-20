@@ -16,13 +16,18 @@ export const groups = {
     'mention', 'archive', 'translate', 'queue', 'autoPin', 'distill'],
   'topic:list': [...listDefaults, 'whale'],
   'topic:continuity': [...continuityDefaults, 'resonance'],
-  'topic:visual': ['skin', 'brand', 'aggressive', 'collapsed', 'swap', 'clock', 'hideAccount', 'quiet'],
+  'topic:visual': ['skin', 'brand', 'aggressive', 'swap', 'clock', 'hideAccount', 'quiet', 'collapsed'],
   'topic:plugin': ['panel', 'entry', 'tabOrder', 'pluginSearch', 'reload', 'audit'],
   'topic:mobile': ['swipe', 'clearance', 'mobileFocus'],
   'topic:runtime': ['acp', 'byo'],
   'topic:voice': ['qwen', 'dictation'],
+  // Protocol 1 keeps the startup layout choice under its original owner, separate from the Settings bulk selection.
   'scenario:focus': ['collapsed', 'quick', 'history', 'counts'],
-  'scenario:background': ['jobs', 'counts'],
+  'scenario:background': ['jobs', 'counts', 'activity'],
+  'scenario:projects': ['badge', 'workspaceLabel', 'views'],
+  'scenario:files': ['preview', 'atelier'],
+  'scenario:habits': ['drafts', 'notes', 'caesura', 'watched', 'sounds', 'queue', 'rewind', 'translate', 'agentPreset',
+    'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive'],
 } as const satisfies Record<`topic:${Topic}` | `scenario:${string}`, readonly Leaf[]>
 export const catalog = {
   acp: 'dsh-acp-agents', byo: 'dsh-byo-service-hosts', collapsed: 'dsh-subtle-sidebar',

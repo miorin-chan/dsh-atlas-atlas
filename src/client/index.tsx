@@ -29,7 +29,8 @@ const names = {
   'topic:workspace': 'workspaceName', 'topic:session': 'sessionName', 'topic:list': 'listName',
   'topic:continuity': 'continuityName', 'topic:visual': 'visualName', 'topic:plugin': 'pluginName',
   'topic:mobile': 'mobileName', 'topic:runtime': 'runtimeName', 'topic:voice': 'voiceName',
-  'scenario:focus': 'focus', 'scenario:background': 'background', user: 'user',
+  'scenario:focus': 'focus', 'scenario:background': 'background', 'scenario:projects': 'projects',
+  'scenario:files': 'files', 'scenario:habits': 'habits', user: 'user',
 } as const satisfies Record<Owner, AtlasLabelKey>
 const owners = Object.keys(names) as Owner[]
 export const inject = ['locale', 'slots']
@@ -51,6 +52,10 @@ export function apply(ctx: ClientContext): void {
   const subscribe = (notify: () => void) => ctx.locale.subscribe(notify)
   const active = () => ctx.locale.getSnapshot().active
   const resolve = (text: Record<Language, string>) => ctx.locale.resolveText(text)
+
+  function sourceNames(leaf: Leaf, entries: Owner[]) {
+    return entries.map(owner => t(leaf === 'collapsed' && owner === 'scenario:focus' ? 'startup' : names[owner])).join(' / ')
+  }
 
   function summary(batch: Batch) {
     const { state, steps } = batch
@@ -119,7 +124,7 @@ export function apply(ctx: ClientContext): void {
         <div>{row.kind !== 'reinstall' && `${row.from} → `}{row.to}</div>
         {row.missing && <strong data-atlas-reinstall="">{t(running ? 'reinstallEnabled' : 'reinstallDisabled')}</strong>}
       </>}
-      {targets.length > 0 && <div data-version-sources="">{t('versionSources')} · {targets.map(owner => t(names[owner])).join(' / ')}</div>}
+      {targets.length > 0 && <div data-version-sources="">{t('versionSources')} · {sourceNames(item.leaf, targets)}</div>}
     </li>
   }
 
@@ -183,7 +188,7 @@ export function apply(ctx: ClientContext): void {
               {(version || source || status) && <span>{[version, source && t(sourceLabels[source]), status].filter(Boolean).join(' · ')}</span>}
               {reason === 'ready' ? <span>{t('cleanupClear')}</span> : <>
                 <span>{t('skip')} · {t(cleanupLabels[reason])}</span>
-                {targets.length > 0 && <span data-cleanup-sources="">{t('versionSources')} · {targets.map(owner => t(names[owner])).join(' / ')}</span>}
+                {targets.length > 0 && <span data-cleanup-sources="">{t('versionSources')} · {sourceNames(leaf, targets)}</span>}
               </>}
             </span>
             return <li key={leaf} data-atlas-cleanup-row={leaf} data-reason={reason}>
@@ -204,11 +209,10 @@ export function apply(ctx: ClientContext): void {
     const { requests, status } = item
     const kept = owners.filter(owner => requests[owner])
     const enabled = kept.filter(owner => requests[owner] === 'run')
-    const list = (entries: Owner[]) => entries.map(owner => t(names[owner])).join(' / ')
     const same = kept.length === enabled.length
     return <div data-sources="" role="status">
-      {t('retained')} {kept.length}{same ? ' · ' : <>{'　'}{list(kept)}<br /></>}
-      {t('enabledBy')} {enabled.length}　{list(enabled)}
+      {t('retained')} {kept.length}{same ? ' · ' : <>{'　'}{sourceNames(item.leaf, kept)}<br /></>}
+      {t('enabledBy')} {enabled.length}　{sourceNames(item.leaf, enabled)}
       {enabled.length > 1 && status === 'satisfied'
         && <div className="atlas-hint">{t('together')}</div>}
       {status === 'cleanup-candidate' && <div>{t('cleanup')}</div>}

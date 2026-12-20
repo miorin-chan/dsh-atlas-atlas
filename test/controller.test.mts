@@ -70,9 +70,9 @@ test('losing voice input after installation leaves Qwen stopped until an explici
   assert.deepEqual(f.writes, ['install qwen', 'true qwen'])
 })
 
-test('full scenes: read-only preview, deduplicated confirmation, two source edits and inverse only', async t => {
+test('the original two owners including startup layout still support preview, confirmation and undo', async t => {
   const f = fixture(t)
-  const changes = [focus, background].flatMap(owner => groups[owner].map(leaf => run(leaf, owner)))
+  const changes = [...groups[focus].map(leaf => run(leaf, focus)), run('jobs', background), run('counts', background)]
   const preview = await f.host.submit({ action: 'preview', changes })
   assert.equal(preview.installs!.length, 5)
   assert.equal(item(preview).status, 'install')
@@ -82,10 +82,74 @@ test('full scenes: read-only preview, deduplicated confirmation, two source edit
   const saved = await f.apply(changes, preview.installs)
   assert.equal(saved.undo!.length, 6)
   assert.deepEqual(item(saved).requests, { [focus]: 'run', [background]: 'run' })
+  const snapshot = await f.restart().snapshot()
+  assert.deepEqual(item(snapshot, 'jobs').requests, { [background]: 'run' })
+  assert.deepEqual(item(snapshot, 'activity').requests, {})
+  assert.equal(item(snapshot, 'activity').actual, 'absent')
   assert.equal(f.writes.length, 10)
   const restore = await f.apply(saved.undo!)
   assert.ok(restore.items.filter(row => row.status === 'cleanup-candidate').length === 5)
   assert.ok(f.inventory.counts)
+})
+
+test('new Settings sources round-trip alongside protocol 1 startup and background choices', async t => {
+  const f = fixture(t)
+  const file = join(f.dir, 'atlas-requests.json')
+  const legacy = {
+    collapsed: { observed: direct(true), requests: { [focus]: 'run' }, revisions: { [focus]: 5 } },
+    counts: { observed: direct(true), requests: { [background]: 'run' }, revisions: { [focus]: 2, [background]: 3 } },
+  }
+  f.inventory.collapsed = f.inventory.counts = direct(true)
+  writeFileSync(file, JSON.stringify({ version: 1, leaves: legacy }))
+  assert.deepEqual(groups[focus], ['collapsed', 'quick', 'history', 'counts'])
+  assert.deepEqual(groups[background], ['jobs', 'counts', 'activity'])
+  const additions = {
+    'scenario:projects': ['badge', 'workspaceLabel', 'views'],
+    'scenario:files': ['preview', 'atelier'],
+    'scenario:habits': ['drafts', 'notes', 'caesura', 'watched', 'sounds', 'queue', 'rewind', 'translate', 'agentPreset',
+      'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive'],
+  } as const
+  const changes = (Object.keys(additions) as (keyof typeof additions)[]).flatMap(owner => {
+    assert.deepEqual(groups[owner], additions[owner])
+    return additions[owner].map(leaf => run(leaf, owner))
+  })
+  const preview = await f.host.submit({ action: 'preview', changes })
+  assert.deepEqual(preview.installs, names(changes.map(change => change.leaf)))
+  const saved = await f.apply(changes, preview.installs)
+  assert.equal(saved.error, undefined)
+  const host = f.restart()
+  const snapshot = await host.snapshot()
+  for (const { leaf, owner } of changes) {
+    assert.deepEqual(item(snapshot, leaf).requests, { [owner]: 'run' })
+    assert.equal(item(snapshot, leaf).revisions[owner], 1)
+  }
+  const undone = await host.submit({ action: 'apply', changes: saved.undo, stops: changes.map(change => change.leaf) })
+  assert.equal(undone.error, undefined)
+  const restored = await f.restart().snapshot()
+  for (const { leaf, owner } of changes) {
+    assert.equal(item(restored, leaf).status, 'cleanup-candidate')
+    assert.deepEqual(item(restored, leaf).revisions, { [owner]: 2 })
+  }
+  const { version, leaves } = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(version, 1)
+  assert.deepEqual({ collapsed: leaves.collapsed, counts: leaves.counts }, legacy)
+})
+
+test('foreign Settings requests and released revisions fail before any write', async t => {
+  const f = fixture(t)
+  const file = join(f.dir, 'atlas-requests.json')
+  for (const { leaf, owner } of [run('preview', 'scenario:projects'), run('badge', 'scenario:files'),
+    run('collapsed', 'scenario:habits'), run('aggressive', focus)]) {
+    const changes = [run('jobs', background), run(leaf, owner)]
+    for (const action of ['preview', 'apply']) assert.equal((await f.host.submit({ action, changes })).error, 'invalid')
+    for (const requests of [{ [owner]: 'run' }, {}]) {
+      const damaged = JSON.stringify({ version: 1, leaves: { [leaf]: { observed: null, requests, revisions: { [owner]: 1 } } } })
+      writeFileSync(file, damaged)
+      assert.equal((await f.restart().snapshot()).error, 'unverified')
+      assert.equal(readFileSync(file, 'utf8'), damaged)
+    }
+  }
+  assert.deepEqual(f.writes, [])
 })
 
 test('concurrent windows merge different owners, including an already enabled member, in either order', async t => {
@@ -182,6 +246,7 @@ test('all nine topics partition the independent packages and only request their 
   const optional = new Set<Leaf>(['iceberg', 'whale', 'resonance', 'skin', 'brand', 'collapsed', 'swap', 'hideAccount',
     'acp', 'byo', 'qwen'])
   assert.deepEqual(topics.map(owner => groups[owner].length), [6, 14, 10, 3, 8, 6, 3, 2, 2])
+  assert.equal(groups['topic:visual'].at(-1), 'collapsed')
   const f = fixture(t)
   const { items } = await f.host.snapshot()
   assert.deepEqual(topicSelection(items, 'topic:runtime').changes, [])
@@ -209,46 +274,48 @@ test('every topic and scenario can coexist across restart and withdraw without d
   const required = names(Object.keys(catalog) as Leaf[])
   const first = await f.apply(all, required)
   assert.equal(first.error, undefined)
-  assert.equal(first.undo?.length, 60)
+  assert.equal(first.undo?.length, 87)
   assert.equal(first.items.filter(row => row.actual === 'running').length, 54)
   assert.equal(f.writes.length, 108)
   const host = f.restart()
   const pause = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(first.items, key).changes)
-  const standalone = first.items.filter(row => !row.requests[focus] && !row.requests[background]).map(row => row.leaf)
-  assert.equal(standalone.length, 49)
+  const shared = new Set(owners.filter(owner => owner.startsWith('scenario:')).flatMap(owner => groups[owner]))
+  const standalone = first.items.filter(row => !shared.has(row.leaf)).map(row => row.leaf)
+  assert.equal(shared.size, 32)
+  assert.equal(standalone.length, 22)
   const release = { action: 'apply', changes: pause, stops: standalone } as const
   assert.equal((await host.submit({ ...release, stops: standalone.slice(1) })).error, 'confirmation')
   assert.equal(f.writes.length, 108)
   const held = await host.submit(release)
   assert.equal(held.items.filter(row => row.paused).length, 54)
-  assert.deepEqual(held.items.filter(row => row.actual === 'running').map(row => row.leaf).sort(),
-    ['collapsed', 'counts', 'history', 'jobs', 'quick'])
+  assert.deepEqual(new Set(held.items.filter(row => row.actual === 'running').map(row => row.leaf)), shared)
   const resume = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(held.items, key).changes)
   const resumed = await host.submit({ action: 'apply', changes: resume })
   assert.ok(resumed.items.every(row => row.actual === 'running' && !row.paused))
-  assert.equal(f.writes.length, 108 + 49 * 2)
+  assert.equal(f.writes.length, 108 + standalone.length * 2)
 })
 
-test('both withdrawal orders keep all five shared members until the last requester leaves', async t => {
+test('both withdrawal orders keep startup layout and the full background selection until the last requester leaves', async t => {
   for (const topicsFirst of [false, true]) {
     const f = fixture(t)
     const topics = [run('quick', 'topic:workspace'), run('collapsed', 'topic:visual'), run('history', 'topic:session'),
-      run('counts', 'topic:list'), run('jobs', 'topic:list')]
+      run('counts', 'topic:list'), run('jobs', 'topic:list'), run('activity', 'topic:list')]
     const scenes = [focus, background].flatMap(owner => groups[owner].map(leaf => run(leaf, owner)))
     const installed = names(topics.map(change => change.leaf))
     const [first, second] = topicsFirst ? [topics, scenes] : [scenes, topics]
     const saved = await f.apply(first, installed)
     const shared = await f.apply(second)
-    assert.equal(f.writes.length, 10)
+    assert.equal(f.writes.length, 12)
+    assert.deepEqual(item(shared, 'activity').requests, { 'topic:list': 'run', [background]: 'run' })
     assert.deepEqual(item(shared, 'quick').requests, { 'topic:workspace': 'run', [focus]: 'run' })
     assert.deepEqual(item(shared, 'collapsed').requests, { 'topic:visual': 'run', [focus]: 'run' })
     assert.deepEqual(item(shared).requests, { 'topic:list': 'run', [focus]: 'run', [background]: 'run' })
     const held = await f.apply(saved.undo!)
     assert.ok(topics.every(({ leaf }) => item(held, leaf).actual === 'running'))
-    assert.equal(f.writes.length, 10)
+    assert.equal(f.writes.length, 12)
     const end = await f.apply(shared.undo!)
-    assert.equal(end.items.filter(row => row.status === 'cleanup-candidate').length, 5)
-    assert.equal(f.writes.length, 15)
+    assert.equal(end.items.filter(row => row.status === 'cleanup-candidate').length, 6)
+    assert.equal(f.writes.length, 18)
   }
 })
 

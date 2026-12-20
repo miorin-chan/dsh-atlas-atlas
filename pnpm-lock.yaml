@@ -537,7 +537,7 @@ packages:
     engines: {node: ^12.0.0 || ^14.0.0 || >=16.0.0}
 
   '@miorin/dsh-atlas-profile@0.1.4':
-    resolution: {integrity: sha512-fqPmNm4FkdAP/31g6XH0wKETe6hitDTQ2K4vaWHTQMHR5UZgNApGEfqN38FjXdh+DCgFbAfqoPitGmXke6cuOQ==}
+    resolution: {integrity: sha512-MqDLMmtY6wkms3rrJcyo4nbwVdcVlZHv1cceVKP4u5OI6qjg6DvYOD634XzLaSxjHPi6EiTNKt6z36Mien9RJQ==}
     engines: {dsh: '>=0.2.2-rc.5'}
 
   '@sec-ant/readable-stream@0.4.1':

@@ -195,8 +195,40 @@ test('topic order and disclosures keep shared members on one row while showing a
   assert.deepEqual(commands.at(-1).changes, [{ leaf: 'history', owner: 'topic:session', demand: 'run', revision: 0 }])
 })
 
+test('member, version and cleanup views distinguish startup layout from session search in all eight languages', async t => {
+  const choices = [
+    ['collapsed', 'scenario:focus', 'startup'], ['quick', 'scenario:focus', 'focus'],
+    ['activity', 'scenario:background', 'background'], ['badge', 'scenario:projects', 'projects'],
+    ['preview', 'scenario:files', 'files'], ['clock', 'scenario:habits', 'habits'],
+  ] as const
+  const { renderer, row, source, ctx, click, items, expand, commands } = await setup(t, choices.map(([leaf, owner]) =>
+    item(leaf, { actual: 'running', status: 'satisfied', requests: { [owner]: 'run' }, revisions: { [owner]: 1 } })))
+  for (const topic of ['workspace', 'list', 'visual']) await expand(topic)
+  source.respond = cmd => cmd.action === 'versions'
+    ? { items, review: { token: 'versions', rows: choices.map(([leaf]) => ({ leaf, kind: 'skip', reason: 'current' })) } }
+    : { items, cleanup: { token: 'cleanup', rows: choices.map(([leaf]) => ({ leaf, reason: 'requested' })) } }
+  for (const view of ['versions', 'cleanup']) {
+    await click(renderer.root.findByProps({ [`data-atlas-${view}`]: '' }))
+    const versions = view === 'versions'
+    const dialog = renderer.root.findByType('dialog')
+    for (const lang of Object.keys(LABELS) as Language[]) {
+      await act(async () => { ctx.select(lang) })
+      const labels = LABELS[lang]
+      for (const [leaf, , key] of choices) {
+        const summary = row(leaf).findByProps({ 'data-sources': '' }).children.join('')
+        assert.ok(summary.endsWith(labels[key]))
+        const entry = dialog.findByProps({ [versions ? 'data-atlas-version' : 'data-atlas-cleanup-row']: leaf })
+        const sources = entry.findByProps({ [versions ? 'data-version-sources' : 'data-cleanup-sources']: '' }).children.join('')
+        assert.equal(sources, `${labels.versionSources} · ${labels[key]}`)
+      }
+    }
+    await click(dialog.findByProps({ [versions ? 'data-atlas-version-cancel' : 'data-atlas-cleanup-cancel']: '' }))
+  }
+  assert.deepEqual(commands, [{ action: 'versions' }, { action: 'cleanup' }])
+})
+
 for (const [id, shared] of [['workspace', 'quick'], ['visual', 'collapsed'], ['list', 'counts'], ['session', 'history']] as const) {
-  test(`${id} requests can be withdrawn without clearing an independent run or the focus scene`, async t => {
+  test(`${id} requests can be withdrawn without clearing an independent run or a Settings request`, async t => {
     const owner = `topic:${id}` as const
     const { expand, click, button, commands, row } = await setup(t, [item(shared, {
       actual: 'running', status: 'satisfied', requests: { [owner]: 'run', 'scenario:focus': 'run', user: 'run' },
@@ -204,7 +236,8 @@ for (const [id, shared] of [['workspace', 'quick'], ['visual', 'collapsed'], ['l
     })])
     await expand(id)
     const sources = row(shared).findByProps({ 'data-sources': '' }).children.join('')
-    for (const name of [LABELS.zh[`${id}Name`], LABELS.zh.focus, LABELS.zh.user]) assert.ok(sources.includes(name))
+    const source = shared === 'collapsed' ? LABELS.zh.startup : LABELS.zh.focus
+    for (const name of [LABELS.zh[`${id}Name`], source, LABELS.zh.user]) assert.ok(sources.includes(name))
     await click(button(shared, id))
     const changes = [{ leaf: shared, owner, demand: 'release', revision: 3 }]
     assert.deepEqual(commands, [{ action: 'preview', changes }, { action: 'apply', changes, installs: [], stops: [] }])
