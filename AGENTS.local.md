@@ -25,12 +25,11 @@ so `@miorin/dsh-atlas-atlas` stays free of third-party runtime dependencies.
 - `CHANGELOG.md` records changes by version.
   Keep progress, schedules, and debugging notes in task records.
   Before closing a task, update the product design with approved decisions and link back to it.
-- [src/lib/atlas.ts](src/lib/atlas.ts) declares the official Atlas bundle names and handles npm installation,
-  enablement, conflict checks, and removal.
-- [src/lib/discover-aggregates.ts](src/lib/discover-aggregates.ts) provides the zero-dependency read-only scan
-  for installed `dsh.aggregate` bundles.
-- [src/lib/alignment.ts](src/lib/alignment.ts) provides zero-dependency DSH release-train version resolution,
-  explicit alignment plan generation for the nine official Atlas bundles, and sequential alignment execution.
+- [Topic order](src/lib/atlas.ts) and [request protocol](src/lib/requests.ts) define the independent members
+  and their owners.
+- [Controller](src/lib/controller.ts) owns revision checks, previews, approvals and inverses.
+  [Driver](src/host/driver.ts) reads actual plugin state and performs authorized operations.
+  [Version resolution](src/lib/alignment.ts) selects an install target only after confirmation.
 - Keep the plugin detail page short.
   Set `meta.title` and `meta.description` in `locale/*.json` for the DSH interface language.
   Use `meta.detail` in each locale (`docs/DETAIL.<lang>.md`) to select a short, packaged Markdown document when needed.

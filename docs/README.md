@@ -1,7 +1,7 @@
 # 模块模块化改良计划开发与验证
 
 - [产品设计](../DESIGN.md)：总管理卡的问题、目标体验、安全边界与成功标准。
-- [使用说明](../README.zh.md) · [English README](../README.md)：管理卡的安装与九个开关。
+- [使用说明](../README.zh.md) · [English README](../README.md)：独立插件和场景的操作方法。
 - 命名、行为、构建与实测记录见下文各节。
 
 ## 命名与本地化
@@ -14,102 +14,56 @@
 
 ## 行为
 
-管理卡通过 `plugins.tab` 注册「模块」页签（`id: dsh-atlas-atlas`，`order: -900`），不改写默认选择。
-管理卡自带[页签排序适配](../src/client/tab-order.tsx)，与搜索、开发插件共用 `shell.overlay` 的一个位置。
-只启用管理卡时，「模块」仍排在「已安装」之前。
-页签和 `plugins.bundle.config` 的 `page` 视图共用管理面板及其清单、操作进度和订阅。
-[通用页签组件](../src/client/plugin-tab.tsx)负责注册页签和渲染纯文字标题。
-管理卡自身的详情入口保留在「已安装」。
+「插件 → 模块」页签与管理卡详情共用[管理面板](../src/client/index.tsx)。
+[主题顺序](../src/lib/atlas.ts)供目录核对使用。
+[请求协议](../src/lib/requests.ts)声明已接入的运行时成员与两个场景。
+「独立保留」只要求安装，「独立启用」还要求运行。
+暂停运行时只撤回该主题的请求并保存逐项选择。
 
-管理卡本身不依赖第三方运行时 npm 包（仅随附内部伴随子插件 `@miorin/dsh-atlas-profile` 挂载原生设置页签，
-可在组件行单独停用）。
-面板按工作区、会话、列表、脉络、外观、插件、移动端、运行时、语音的顺序渲染九个开关。
-只读 Host 路由 `GET /api/dsh-atlas-aggregates` 使用浏览器会话鉴权，
-从已安装 profile 包的 `package.json` 读取 `dsh.aggregate` 声明以发现包括未启用聚合包在内的第三方聚合包。
-管理卡从 `pluginManager.listBundles` 获取当前 profile 的整包状态，
-并在收到 `plugin-manager/changed` 或连接恢复后同步刷新。
-对已启用且暴露了 `dsh-aggregate.config:<bundleName>` Slot Factory 的聚合包（包含官方九个与自动发现的聚合包），
-管理卡订阅 `plugins.bundle.config` 与成员子槽变更，
-在唯一列表内直接将可配置成员的标题（及图标）作为展开/折叠开关（默认收起）：
-点击标题后就在该行下方缩进并带竖向引导线原位展开全部活跃成员设置（内部各子插件同样以子标题控制折叠/展开）。
-已安装聚合包标题右侧的跳转按钮在「模块」页签调用 `openPackage`，在总管理卡详情页沿用 `ctx.pluginNavigation.openBundle`。
+## 来源管理
 
-开启尚未安装的成员包时，管理卡先通过 `GET /api/dsh-atlas-alignment?atlas=<key>` 查询与当前 DSH 版本兼容的精确版本，
-再调用 DSH 的 `installBundle` 从配置的 registry 安装并保存精确版本；若注册表明确无兼容版本（例如仅存在已弃用旧版），
-路由返回 `409` `no-compatible-version`，客户端直接报错提示且不调用 `installBundle`。
-安装后先读取目标 bundle，检查行 ID 是否已由其他启用的 bundle 定义，再保存启用状态。
-若启用在保存选择后失败，管理卡尝试恢复停用状态并报告结果。
-开启和关闭已安装成员时直接调用 `setBundleEnabled`，完整保留已有安装来源（包括本地链接或 overlay）与逐项设置。
+[宿主](../src/host/index.ts)在当前配置档注册仅所有者可访问的 `/api/dsh-atlas-requests`。
+GET 返回实际状态和各来源的请求，首次识别直装成员时按原状记录用户请求。
+POST 接受预览、应用或重试。[控制器](../src/lib/controller.ts)在同一宿主中串行处理所有窗口的请求。
+[存储](../src/lib/store.ts)在配置档目录原子替换 `atlas-requests.json`。
+撤回后保留该来源的修订号，防止旧草稿覆盖另一窗口先改动再恢复的选择。
 
-成员已安装、已停用且可卸载时，成员开关旁显示红色垃圾桶。
-确认时重新检查成员状态，再调用 DSH 的 `removeBundle` 从当前 profile 移除成员，保留本地目录文件。
+预览在内存中计算。应用时重新读取，拒绝过期修订、新增安装项和未经预览的停用项，再写入整批请求。
+返回的反向更改只含实际修改的来源和新修订。
+恢复记录保存在设置窗口内，重新打开页面后以宿主已保存的请求为准。
 
-总管理卡在列表顶部展示当前运行的 DSH 版本（由只读 `GET /api/dsh-atlas-aggregates` 从 `profileContext.installAnchor`
-一并读取，打开页面本身不发外网请求）并提供显式「检查版本对齐」按钮。
-仅当用户点击检查时，客户端调用浏览器鉴权的 `GET /api/dsh-atlas-alignment`，按 `pluginManager.registries()` 配置的
-注册表查询已从注册表安装的官方九个聚合包与本总管理卡自身的目标兼容版本（优先命中 `dsh-<版本线>` dist-tag，
-否则按 `engines.dsh` 区间取最高兼容版本；跳过未安装、本地 `link:`/`file:` 与非注册表来源包）。
-存在变更时弹出原生 `Modal` 列出目标 DSH 版本、全部升级/回退项及跳过项，
-仅在用户确认后按「先九个主题包、最后总管理卡自身」顺序执行：升级调用 DSH 原生 `updateBundle`；
-主题包降级调用 `removeBundle` + `installBundle`（保留原启停状态并在失败时尽量恢复原版本），
-总管理卡自身的降级显式标为需手动处理以免中途卸载控制面。
+[驱动](../src/host/driver.ts)核对整包来源、版本、组件行和运行状态。
+安装前通过[版本选择](../src/lib/alignment.ts)解析当前 DSH 对应的兼容版本，先安装为停用，再按需启用。
+每次操作后重新读取并保存核实结果。中断后从请求和最近核实的状态计算待办，需要用户显式重试。
+原生覆盖、移除、来源变化或无法确认的执行结果均保留现场。
+没有自动卸载路径。
 
-本地源码切换、聚合包 overlay 组装以及逐个子插件的 npm/本地切换能力已拆出到独立开发者插件
-[开发模块化改良计划](../../dsh-atlas-dev/docs/README.md)（`@miorin/dsh-atlas-dev`），使本管理器保持零运行时依赖，
-同时让 `@miorin/dsh-atlas-dev` 能够直接切换 `@miorin/dsh-atlas-atlas` 自身的安装来源。
-总管理卡在成员包列表标题行的右端尝试渲染 `dsh-atlas-dev.manager-shortcut` Factory。
-开发插件启用时注册该 Factory，未注册时此处不渲染内容。
-「模块」页签将 `openPackage` 传给该入口，使用户从开发插件详情返回「模块」。
-总管理卡详情页保留原有跳转方式。
+## 搜索与成员图标
 
-## 搜索子插件
-
-[搜索逻辑](../src/lib/search.ts)使用当前清单里的多语言标题、功能说明、模块名与行 ID。
-与独立搜索页共用[功能别称和原文定位](../src/lib/search-match.ts)、[匹配说明](../src/client/search-evidence.tsx)、
-[成员状态判断](../src/lib/search-state.ts)及[筛选按钮](../src/client/search-filters.tsx)。
-这些源码由工作区 TypeScript 基座同步，两个插件均可独立构建。
-空格分隔的词可以分别匹配包名与同一子插件的不同字段。
-中文短语也可匹配说明中分开的词，如「文件预览」。
-搜索在客户端完成，不向注册表发送查询。
-
-已安装的包按当前版本的成员列表检索。
-未安装的官方包从[离线目录](../src/client/member-catalog.ts)提供只读预览。
-在完整工作区内运行 `npm run sync:atlas-search`，
-即可根据同级官方包的 `dsh.aggregate.plugins` 与子插件的 `locale/*.json` 刷新目录。
-普通构建直接使用仓库内的目录，支持单独检出管理卡。
-
-[面板搜索](../src/client/member-search.tsx)复用聚合包的开关和设置，按 `data-dsh-aggregate-row` 在当前面板内筛选成员行。
-[匹配标记](../src/client/match-highlights.tsx)在包名和预览中使用 `mark`，
-在聚合包提供的行内使用 CSS Custom Highlight API。
-高亮按原文位置绘制，保留原组件的事件和焦点。每个包只清理自己注册的范围和匹配说明。
-在当前语言看不到完整命中词时，行内注明别称、译文或标识。
-译文附带语言和匹配字段。
-
-「已启用」与「已停用」通过 `pluginManager.listPlugins()` 的 `entryId` 对应到成员行，按成员开关的 `enabled` 值筛选。
-已安装且整包停用时，成员一律归入「已停用」，保留逐项设置。
-「未安装」使用尚未安装的官方包目录。只有筛选启停状态时才额外读取开关，输入关键词不触发请求。
-插件管理事件刷新清单后重新读取，忽略过期响应。
-未授权或缺少条目时隐藏无法判断的成员并提示。读取失败可重试，仍能搜索全部成员和未安装的包。
-成员包因状态变化离开结果时，筛选栏下方保留操作进度、冲突和重启等提示。
-
-## 成员图标
-
-开关行显示各成员包的图标。日常构建和页面直接使用随插件保存的图标，成员尚未安装时也有图标。
-[图标清单](../src/client/published-icons.ts)记录包名、版本和资源路径。
-`npm pack` 在打包前执行 `npm run sync:atlas-icons`，从全部成员包的 `latest` 版本读取图标再构建客户端。
+[搜索](../src/client/member-search.tsx)使用本地
+的[多语言资料](../src/client/member-catalog.ts)和[成员图标](../src/client/published-icons.ts)。
+在具备相邻独立插件仓库的开发副本中，执行 `npm run sync:atlas-search` 和 `npm run sync:atlas-icons` 可刷新资料。
 
 ## 本地安装与开发检查
 
+从工作区根目录运行。预先准备两个项目的构建依赖、七个独立插件的运行文件、配套的 DSH 和 Chrome。
+
 ```sh
-pnpm install --frozen-lockfile
-npm test
-npm run check
+node tools/new-dsh-plugin/cli.mts --check plugins/dsh-atlas-atlas
+node tools/atlas-leaf-pilot/stage.mts --check
+node tools/atlas-leaf-pilot/web.mts --shots
 ```
 
-测试直接导入从 `src/lib/` 编译的 `lib/*.js` 产物，Git 忽略这些产物。
-从工作区根目录运行 `node tools/new-dsh-plugin/cli.mts --check plugins/dsh-atlas-atlas`。
-跨插件页签回归运行 `node tools/dsh-web-drive/verify-plugin-tabs.mts`，所需插件见工作区的 Web 驱动说明。
-开关适配的官方代码版本和许可见[第三方声明](../THIRD-PARTY-NOTICES.md)。
+隔离检查将两个项目复制到临时目录，使用同批设置源码，分别运行 `npm test`、
+`npm run check` 和 `npm pack --dry-run --json`。
+Web 验收只在副本中把安装目标指向本地独立插件，使用临时配置档。
+正式目录已被 DSH 链接时，避免在原地构建。
+
+## 首批独立插件验收
+
+2026-12-20 在 DSH 0.3.0-rc.4 的两个 Web 窗口验证了安装确认、冲突行、恢复草稿、共享计数、用户保留和运行时暂停恢复。
+在原生列表停用 ACP 后重启宿主，手动停用仍生效。最后撤销场景请求，七个插件仍在配置档的依赖清单中。
+兼容版本选择用模拟注册表验证。下文仅记录旧版实测。
 
 ## 一次性 profile 实测（0.1.0）
 
