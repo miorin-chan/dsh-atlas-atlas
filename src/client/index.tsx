@@ -8,8 +8,11 @@ import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client
 import type {} from '@deepseek-ai/dsh-plugin-manager/remote'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { topics, type Topic } from '../lib/atlas.js'
-import { groups, topicSelection, type Batch, type Demand, type Item, type Owner, type VersionRow } from '../lib/requests.js'
-import { activeBatch, batchLabels, failureLabels, resumePlan, reviewableBatch, skipLabels, stepLabel, stepLabels, versionBatch } from './batches.js'
+import { groups, topicSelection, type Batch, type Demand, type Item, type Leaf, type Owner, type VersionRow } from '../lib/requests.js'
+import {
+  activeBatch, batchLabels, cleanupBatch, cleanupLabels, failureLabels, resumePlan, reviewableBatch, skipLabels, sourceLabels,
+  stepLabel, stepLabels, versionBatch,
+} from './batches.js'
 import { LABELS, type AtlasLabelKey, type Language } from './labels.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
 import { knownState, MemberSearch, useMemberSearch } from './member-search.js'
@@ -52,9 +55,11 @@ export function apply(ctx: ClientContext): void {
   function summary(batch: Batch) {
     const { state, steps } = batch
     const done = steps.filter(step => step.state === 'done').length
-    const current = steps.find(step => step.state === 'install' || step.state === 'start' || step.state === 'stop' || step.state === 'align')
+    const current = steps.find(step => step.state === 'install' || step.state === 'start' || step.state === 'stop'
+      || step.state === 'align' || step.state === 'remove')
     const action = current && `${resolve(MEMBER_CATALOG[current.leaf].title)} · ${t(stepLabels[current.state])}`
-    const title = (versionBatch(batch) ? `${t('versionTitle')} · ` : '') + t(batchLabels[state])
+    const prefix = cleanupBatch(batch) ? t('cleanupTitle') : versionBatch(batch) ? t('versionTitle') : ''
+    const title = (prefix ? `${prefix} · ` : '') + t(batchLabels[state])
     return { done, current, action, title, progress: `${t('stepDone')} ${done}/${steps.length}` }
   }
 
@@ -67,8 +72,7 @@ export function apply(ctx: ClientContext): void {
     const panel = useRef<HTMLDivElement>(null)
     const running = activeBatch(batch)
     const plan = items && resumePlan(batch, items)
-    const versionPlan = reviewableBatch(batch)
-    const locked = !writable || busy || !!readFailed || !!confirmation || !!requests.versions
+    const locked = !writable || busy || !!readFailed || !!confirmation || !!requests.versions || !!requests.cleanup
     const { done, current, action, title, progress } = summary(batch)
     // Bring the controls into view once after confirmation, without moving other windows or following every poll.
     useEffect(() => {
@@ -80,13 +84,16 @@ export function apply(ctx: ClientContext): void {
           <strong id={heading}>{title}</strong> · {progress}
           {action && <div>{action}</div>}
         </div>
-        {state === 'running' && <Button size="sm" variant="outline" data-atlas-stop="" disabled={!writable || stopping}
+        {state === 'running' && <Button size="sm" variant="outline" data-atlas-stop=""
+          disabled={!writable || stopping || (cleanupBatch(batch) && !requests.canCleanup)}
           onClick={() => void stop(id)}>{t('stopBatch')}</Button>}
         {plan && <Button size="sm" variant="outline" data-atlas-resume=""
           disabled={locked || plan.needsVoice || (!canInstall && !!plan.command.installs.length)}
           onClick={() => resume(plan.command)}>{t('resumeBatch')}</Button>}
-        {versionPlan && <Button size="sm" variant="outline" data-atlas-resume="" disabled={locked || !requests.canAlign}
+        {reviewableBatch(batch, 'versions') && <Button size="sm" variant="outline" data-atlas-resume="" disabled={locked || !requests.canAlign}
           onClick={() => requests.checkVersions(id)}>{t('reviewVersions')}</Button>}
+        {reviewableBatch(batch, 'cleanup') && <Button size="sm" variant="outline" data-atlas-resume="" disabled={locked || !requests.canCleanup}
+          onClick={() => requests.checkCleanup(id)}>{t('reviewCleanup')}</Button>}
       </div>
       <progress aria-labelledby={heading} aria-valuetext={progress} max={steps.length} value={done} />
       {error && error !== 'restart-required' && <div role="alert" data-atlas-error={error}>{t(failureLabels[error])}</div>}
@@ -117,14 +124,14 @@ export function apply(ctx: ClientContext): void {
   }
 
   function VersionDialog({ requests }: { requests: ReturnType<typeof useRequests> }) {
-    const { versions, closeVersions, align, busy, canAlign, readFailed, stale } = requests
+    const { versions, closePreview, align, busy, canAlign, readFailed, stale } = requests
     const rows = versions?.rows ?? []
     const changes = rows.filter(row => row.kind !== 'skip')
     const skipped = rows.filter(row => row.kind === 'skip')
     const count = (kind: VersionRow['kind']) => `${t(kind)} ${rows.filter(row => row.kind === kind).length}`
-    return <Modal open={!!versions} title={t('versionTitle')} closeLabel={t('closeDialog')} onClose={closeVersions}
+    return <Modal open={!!versions} title={t('versionTitle')} closeLabel={t('closeDialog')} onClose={closePreview}
       footer={<>
-        <Button variant="ghost" size="sm" data-modal-autofocus="" data-atlas-version-cancel="" onClick={closeVersions}>
+        <Button variant="ghost" size="sm" data-modal-autofocus="" data-atlas-version-cancel="" onClick={closePreview}>
           {t(changes.length ? 'cancel' : 'closeDialog')}
         </Button>
         {changes.length > 0 && <Button variant="outline" size="sm" data-atlas-align=""
@@ -140,6 +147,56 @@ export function apply(ctx: ClientContext): void {
             item={versions.items.find(item => item.leaf === row.leaf)!} />)}
         </ul>}
       </div>}
+    </Modal>
+  }
+
+  function CleanupDialog({ requests }: { requests: ReturnType<typeof useRequests> }) {
+    const { cleanup, closePreview, remove, busy, canCleanup, readFailed, stale } = requests
+    const [selected, setSelected] = useState<Leaf[]>([])
+    if (!cleanup) return null
+    const ready = cleanup.rows.filter(row => row.reason === 'ready')
+    const skipped = cleanup.rows.filter(row => row.reason !== 'ready')
+    const leaves = ready.filter(row => selected.includes(row.leaf)).map(row => row.leaf)
+    const warning = !canCleanup ? t('writeDenied') : readFailed ? t('failed') : stale ? t('cleanupStale') : undefined
+    const locked = busy || !!warning
+    return <Modal open tone="warning" title={t('cleanupTitle')} closeLabel={t('closeDialog')} onClose={closePreview}
+      footer={<>
+        <Button variant="ghost" size="sm" data-modal-autofocus="" data-atlas-cleanup-cancel="" onClick={closePreview}>
+          {t(ready.length ? 'cancel' : 'closeDialog')}
+        </Button>
+        {ready.length > 0 && <Button variant="outline" size="sm" data-atlas-remove="" disabled={locked || !leaves.length}
+          onClick={() => remove(leaves)}>{t('confirmCleanup')} ({leaves.length})</Button>}
+      </>}>
+      <div data-atlas-cleanup-review="">
+        <strong>{ready.length ? `${t('cleanupReady')} ${ready.length} · ${t('skip')} ${skipped.length}` : t('cleanupEmpty')}</strong>
+        {ready.length > 0 && <div>{t('cleanupImpact')}</div>}
+        {warning && <div role="alert">{warning}</div>}
+        {cleanup.rows.length > 0 && <ul tabIndex={0} aria-label={t('cleanupTitle')}>
+          {[...ready, ...skipped].map(({ leaf, source, reason, version }) => {
+            const item = cleanup.items.find(item => item.leaf === leaf)!
+            const title = resolve(MEMBER_CATALOG[leaf].title)
+            const targets = owners.filter(owner => item.requests[owner])
+            const status = item.actual === 'running' && reason !== 'running' ? t('running') : item.actual === 'stopped' ? t('disabled') : undefined
+            const details = <span className="atlas-cleanup-info">
+              <strong>{title}</strong>
+              <code>{item.packageName}</code>
+              {(version || source || status) && <span>{[version, source && t(sourceLabels[source]), status].filter(Boolean).join(' · ')}</span>}
+              {reason === 'ready' ? <span>{t('cleanupClear')}</span> : <>
+                <span>{t('skip')} · {t(cleanupLabels[reason])}</span>
+                {targets.length > 0 && <span data-cleanup-sources="">{t('versionSources')} · {targets.map(owner => t(names[owner])).join(' / ')}</span>}
+              </>}
+            </span>
+            return <li key={leaf} data-atlas-cleanup-row={leaf} data-reason={reason}>
+              {reason === 'ready' ? <label>
+                <input type="checkbox" checked={leaves.includes(leaf)} disabled={locked} onChange={event => {
+                  const checked = event.currentTarget.checked
+                  setSelected(previous => checked ? [...previous, leaf] : previous.filter(key => key !== leaf))
+                }} />{details}
+              </label> : details}
+            </li>
+          })}
+        </ul>}
+      </div>
     </Modal>
   }
 
@@ -166,14 +223,14 @@ export function apply(ctx: ClientContext): void {
     const canInstall = useRemoteAccess('pluginManager/installBundle')
     const canRemove = useRemoteAccess('pluginManager/removeBundle')
     const canUpdate = useRemoteAccess('pluginManager/updateBundle')
-    const requests = useRequests(bundles && plugins, writable, canInstall, canRemove && canUpdate)
+    const requests = useRequests(bundles && plugins, writable, canInstall, canRemove, canUpdate)
     const { items, batches, busy, error, readFailed, confirmation, submit, retry, cancel, refresh } = requests
     const resuming = confirmation?.action === 'resume' && batches.find(batch => batch.id === confirmation.id)
     const switches = resuming ? resuming.steps.filter(step => {
       const item = items?.find(item => item.leaf === step.leaf)
       return step.state !== 'done' && step.state !== 'blocked' && (item?.status === 'start' || item?.status === 'stop')
     }) : []
-    const locked = !writable || busy || !!readFailed || !!confirmation || !!requests.versions
+    const locked = !writable || busy || !!readFailed || !!confirmation || !!requests.versions || !!requests.cleanup
     const restart = new Set(batches.filter(batch => batch.state === 'restart-required').flatMap(batch => batch.steps.map(step => step.leaf)))
     const processing = new Set(batches.filter(activeBatch).flatMap(batch => batch.steps.map(step => step.leaf)))
     const pendingChange = ({ status }: Item) => status === 'install' || status === 'start' || status === 'stop'
@@ -284,20 +341,24 @@ export function apply(ctx: ClientContext): void {
         <span className="atlas-hint">{t('intro')}</span>
         <div className="atlas-actions">
           <Button variant="outline" size="sm" data-atlas-versions="" disabled={!items || !requests.canAlign || locked}
-            onClick={() => requests.checkVersions()}>{t(requests.checking ? 'checkingVersions' : 'checkVersions')}</Button>
+            onClick={() => requests.checkVersions()}>{t(requests.checking === 'versions' ? 'checkingVersions' : 'checkVersions')}</Button>
+          <Button variant="outline" size="sm" data-atlas-cleanup="" disabled={!items || !requests.canCleanup || locked}
+            onClick={() => requests.checkCleanup()}>{t(requests.checking === 'cleanup' ? 'checkingCleanup' : 'checkCleanup')}</Button>
           {renderFactorySlot?.(DEV_SHORTCUT_FACTORY, openPackage ? { openPackage } : {})}
         </div>
       </div>
-      {(!writable || !canInstall) && <div role="alert">{t('writeDenied')}</div>}
+      {!writable && <div role="alert">{t('writeDenied')}</div>}
       {readFailed && <div role="alert">{t(readFailed === 'unverified' ? 'unverified' : 'failed')}
         <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button></div>}
       {error && <div role="alert" data-atlas-error={error}>{t(failureLabels[error])}</div>}
-      {busy && !batches.some(activeBatch) && <progress aria-label={t(requests.checking ? 'checkingVersions' : 'saving')} />}
+      {busy && !batches.some(activeBatch) && <progress aria-label={t(requests.checking === 'cleanup' ? 'checkingCleanup'
+        : requests.checking === 'versions' ? 'checkingVersions' : 'saving')} />}
       {batches.map(batch => <BatchProgress key={batch.id} batch={batch} requests={requests} writable={writable} canInstall={canInstall} />)}
       {!items && !readFailed && <div role="status">{t('loading')}</div>}
       {items && <MemberSearch search={search} t={t} />}
       {topics.map(section)}
       <VersionDialog requests={requests} />
+      {requests.cleanup && <CleanupDialog key={requests.cleanup.token} requests={requests} />}
       <Modal open={!!confirmation} title={`${t('review')} (${confirmation?.installs.length ?? 0})`}
         closeLabel={t('closeDialog')} onClose={cancel}
         footer={<>

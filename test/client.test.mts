@@ -4,7 +4,9 @@ import { test, type TestContext } from 'node:test'
 import { createElement as h } from 'react'
 import { act, create } from 'react-test-renderer'
 import { topics, type Topic } from '../lib/atlas.js'
-import { catalog, defaults, groups, ROUTE, type Batch, type Command, type Item, type Leaf, type Result, type VersionRow } from '../lib/requests.js'
+import {
+  catalog, defaults, groups, ROUTE, type Batch, type CleanupRow, type Command, type Item, type Leaf, type Result, type VersionRow,
+} from '../lib/requests.js'
 import { LABELS, type Language } from '../src/client/labels.ts'
 
 const globals = globalThis as Record<string, unknown>
@@ -825,6 +827,242 @@ test('malformed version previews and mixed batches fail closed without a path to
   assert.ok(renderer.root.findByProps({ 'data-atlas-versions': '' }).props.disabled)
   assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
   assert.ok(commands.every(cmd => cmd.action === 'versions'))
+})
+
+const unused = (leaf: Leaf) => item(leaf, { actual: 'stopped', status: 'cleanup-candidate', revisions: { user: 2 } })
+const ready = { leaf: 'quick', source: 'local', version: '1.2.3', reason: 'ready' } as const
+
+function cleanupControls(renderer) {
+  const checkbox = (leaf: Leaf) => renderer.root.findByProps({ 'data-atlas-cleanup-row': leaf }).findByType('input')
+  return {
+    entry: () => renderer.root.findByProps({ 'data-atlas-cleanup': '' }),
+    close: () => renderer.root.findByProps({ 'data-atlas-cleanup-cancel': '' }),
+    confirm: () => renderer.root.findByProps({ 'data-atlas-remove': '' }),
+    checkbox,
+    select: (leaf: Leaf, checked = true) => act(async () => {
+      const { props } = checkbox(leaf)
+      assert.equal(props.type, 'checkbox')
+      assert.ok(!props.disabled)
+      props.onChange({ currentTarget: { checked } })
+    }),
+  }
+}
+
+for (const view of ['tab', 'page'] as const) {
+  test(`${view} reviews unused plugins on demand, cancels without changes and submits only explicit selections once`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { renderer, click, source, items, commands, ctx, tick, master } = await setup(t, [
+      unused('quick'), unused('jobs'), unused('badge'),
+      item('counts', { status: 'satisfied', actual: 'running', requests: { 'topic:list': 'run', 'scenario:focus': 'run', user: 'keep' } }),
+    ], view, view === 'tab' ? 'pluginManager/installBundle' : 'pluginManager/updateBundle')
+    const { entry, close, confirm, checkbox, select } = cleanupControls(renderer)
+    const rows: CleanupRow[] = [
+      { leaf: 'counts', reason: 'requested', source: 'other', version: '1.2.0' }, ready,
+      { ...ready, leaf: 'jobs', source: 'registry' }, { ...ready, leaf: 'badge' },
+    ]
+    source.respond = cmd => cmd.action === 'cleanup' ? { items, cleanup: { token: `check-${commands.length}`, rows } } : { items }
+    await tick()
+    assert.deepEqual(commands, [])
+    await click(entry())
+    assert.ok(master('workspace').props.disabled)
+    const dialog = () => renderer.root.findByType('dialog')
+    assert.deepEqual(dialog().findAllByType('li').map(node => [node.props['data-atlas-cleanup-row'], node.props['data-reason']]),
+      [['quick', 'ready'], ['jobs', 'ready'], ['badge', 'ready'], ['counts', 'requested']])
+    assert.deepEqual(dialog().findAllByType('input').map(input => input.props.checked), [false, false, false])
+    assert.ok(confirm().props.disabled)
+    await act(async () => confirm().props.onClick())
+    await select('quick')
+    assert.ok(checkbox('quick').props.checked)
+    for (const lang of Object.keys(LABELS) as Language[]) {
+      await act(async () => { ctx.select(lang) })
+      const labels = LABELS[lang]
+      assert.equal(dialog().props['aria-label'], labels.cleanupTitle)
+      const text = JSON.stringify(renderer.toJSON())
+      for (const label of [labels.cleanupClear, labels.cleanupImpact, labels.disabled, labels.cleanupRequested,
+        labels.cleanupRegistry, labels.cleanupOther, labels.cleanupLocal, '1.2.3', item('counts').packageName]) assert.ok(text.includes(label), label)
+      const users = dialog().findByProps({ 'data-cleanup-sources': '' }).children.join('')
+      for (const label of [labels.focus, labels.listName, labels.user]) assert.ok(users.includes(label))
+    }
+    await click(close())
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+    assert.deepEqual(commands, [{ action: 'cleanup' }])
+    await click(entry())
+    assert.ok(confirm().props.disabled)
+    assert.equal(checkbox('quick').props.checked, false)
+    await select('badge')
+    await select('jobs')
+    await select('quick')
+    await select('jobs', false)
+    assert.equal(confirm().props.disabled, false)
+    const submit = confirm().props.onClick
+    await act(async () => { submit(); submit() })
+    assert.deepEqual(commands, [{ action: 'cleanup' }, { action: 'cleanup' },
+      { action: 'remove', token: 'check-2', leaves: ['quick', 'badge'] }])
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+  })
+}
+
+test('empty and skipped cleanup reviews explain every refusal and never permit removal', async t => {
+  const { renderer, click, source, items, commands } = await setup(t)
+  const { entry, close } = cleanupControls(renderer)
+  const reasons = ['running', 'requested', 'busy', 'changed', 'unverified'] as const
+  const rows: CleanupRow[] = []
+  source.respond = () => ({ items, cleanup: { token: 'nothing', rows } })
+  for (const count of [0, reasons.length]) {
+    if (count) reasons.forEach((reason, i) => rows.push({ leaf: items[i].leaf, reason }))
+    await click(entry())
+    const dialog = renderer.root.findByType('dialog')
+    assert.equal(dialog.findAllByType('li').length, count)
+    assert.equal(dialog.findAllByType('input').length, 0)
+    assert.equal(dialog.findAllByProps({ 'data-atlas-remove': '' }).length, 0)
+    const text = JSON.stringify(renderer.toJSON())
+    assert.ok(text.includes(LABELS.zh.cleanupEmpty))
+    if (count) {
+      for (const key of ['running', 'cleanupRequested', 'versionBusy', 'cleanupChanged', 'unverified'] as const) {
+        assert.ok(text.includes(LABELS.zh[key]))
+      }
+    }
+    await click(close())
+  }
+  assert.deepEqual(commands, [{ action: 'cleanup' }, { action: 'cleanup' }])
+})
+
+test('cleanup selections become stale after a request revision, a new batch or a native state change', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const quick = unused('quick')
+  const { renderer, click, source, items, commands, tick } = await setup(t, [quick])
+  const { entry, confirm, select, close, checkbox } = cleanupControls(renderer)
+  const batches: Batch[] = []
+  source.read = () => ({ items, batches })
+  source.respond = () => ({ items, cleanup: { token: 'old', rows: [ready] } })
+  for (const change of ['aba', 'batch', 'running', 'keep']) {
+    await click(entry())
+    await select('quick')
+    if (change === 'aba') quick.revisions.user = 4
+    if (change === 'batch') batches.push({ id: 'changed', state: 'cancelled', steps: [{ leaf: 'quick', state: 'pending', cleanup: true }] })
+    if (change === 'running') quick.actual = 'running'
+    if (change === 'keep') quick.requests.user = 'keep'
+    await tick()
+    assert.ok(confirm().props.disabled && checkbox('quick').props.disabled)
+    assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.cleanupStale))
+    await act(async () => confirm().props.onClick())
+    await click(close())
+    batches.length = 0
+    Object.assign(quick, unused('quick'))
+    await tick()
+  }
+  assert.deepEqual(commands.map(cmd => cmd.action), ['cleanup', 'cleanup', 'cleanup', 'cleanup'])
+})
+
+test('cleanup progress supports cross-window cancellation and only reviewed selections resume after interruption', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, click, source, items, commands, tick, busy } = await setup(t, [unused('quick'), unused('jobs')], 'page')
+  const { entry, close, select, confirm, checkbox } = cleanupControls(renderer)
+  const batch: Batch = { id: 'other', state: 'running', steps: [
+    { leaf: 'jobs', state: 'remove', cleanup: true }, { leaf: 'quick', state: 'pending', cleanup: true },
+  ] }
+  const resume = () => renderer.root.findByProps({ 'data-atlas-resume': '' })
+  source.read = () => ({ items, batches: [batch] })
+  source.respond = cmd => {
+    if (cmd.action === 'cancel') batch.state = 'cancelling'
+    if (cmd.action === 'cleanup') return { items, cleanup: { token: 'new', id: cmd.id, rows: [ready] } }
+    return { items, batches: [batch] }
+  }
+  await tick()
+  assert.equal(busy(), true)
+  assert.ok(entry().props.disabled)
+  assert.equal(renderer.root.findByProps({ 'data-atlas-step': 'jobs' }).props['aria-current'], 'step')
+  assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.stepRemove))
+  await click(renderer.root.findByProps({ 'data-atlas-stop': '' }))
+  assert.ok(renderer.root.findByProps({ 'data-atlas-batch': 'cancelling' }))
+  batch.state = 'restart-required'
+  batch.steps[0].state = 'restart-required'
+  await tick(400)
+  assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
+  assert.deepEqual(commands, [{ action: 'cancel', id: 'other' }])
+  batch.steps[0].state = 'done'
+  for (const state of ['cancelled', 'failed', 'interrupted'] as const) {
+    batch.state = state
+    await tick()
+    assert.equal(renderer.root.findByType('progress').props.value, 1)
+    await click(resume())
+    assert.deepEqual(commands.at(-1), { action: 'cleanup', id: batch.id })
+    assert.equal(renderer.root.findByType('dialog').findAllByType('li').length, 1)
+    assert.equal(checkbox('quick').props.checked, false)
+    assert.ok(confirm().props.disabled)
+    await select('quick')
+    if (state === 'failed') {
+      batch.id = 'new-batch'
+      await tick()
+      assert.ok(confirm().props.disabled)
+    }
+    if (state !== 'interrupted') await click(close())
+  }
+  await click(confirm())
+  assert.deepEqual(commands.at(-1), { action: 'remove', token: 'new', leaves: ['quick'] })
+  assert.equal(commands.some(cmd => cmd.action === 'resume'), false)
+})
+
+for (const permission of ['listBundles', 'listPlugins', 'removeBundle', 'setBundleEnabled']) {
+  test(`cleanup requires ${permission} permission in both review and recovery`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { renderer, source, items, commands, tick } = await setup(t, [unused('quick')], 'tab', `pluginManager/${permission}`)
+    source.read = () => ({ items, batches: [{ id: 'pending', state: 'failed', steps: [{ leaf: 'quick', state: 'failed', cleanup: true }] }] })
+    await tick()
+    for (const key of ['data-atlas-cleanup', 'data-atlas-resume']) {
+      const buttons = renderer.root.findAllByProps({ [key]: '' })
+      if (permission.startsWith('list')) assert.equal(buttons.length, 0)
+      else {
+        assert.ok(buttons[0].props.disabled)
+        await act(async () => buttons[0].props.onClick())
+      }
+    }
+    assert.deepEqual(commands, [])
+  })
+}
+
+test('cleanup recovery cannot authorize a completed or unrelated member, or reuse another batch approval', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, click, source, items, commands, tick } = await setup(t, [unused('quick'), unused('jobs'), unused('badge')])
+  const batch: Batch = { id: 'resuming', state: 'interrupted', steps: [
+    { leaf: 'quick', state: 'done', cleanup: true }, { leaf: 'jobs', state: 'pending', cleanup: true },
+  ] }
+  source.read = () => ({ items, batches: [batch] })
+  await tick()
+  for (const leaf of ['quick', 'badge', 'jobs'] as const) {
+    const id = leaf === 'jobs' ? 'other' : batch.id
+    source.respond = () => ({ items, batches: [batch], cleanup: { token: 'wrong', id, rows: [{ ...ready, leaf }] } })
+    await click(renderer.root.findByProps({ 'data-atlas-resume': '' }))
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+    assert.ok(renderer.root.findByProps({ 'data-atlas-error': leaf === 'jobs' ? 'failed' : 'stale' }))
+    assert.deepEqual(commands.at(-1), { action: 'cleanup', id: batch.id })
+  }
+  assert.equal(commands.length, 3)
+})
+
+test('invalid cleanup approvals and mixed removal batches fail closed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, click, source, items, commands, tick } = await setup(t, [unused('quick'),
+    item('counts', { actual: 'stopped', status: 'cleanup-candidate', requests: { user: 'keep' } })])
+  const { entry } = cleanupControls(renderer)
+  for (const rows of [[ready, ready], [{ ...ready, leaf: 'unknown' }], [{ ...ready, leaf: 'counts' }], [{ ...ready, leaf: 'jobs' }],
+    [{ ...ready, version: 'bad' }], [{ ...ready, source: '/path' }], [{ ...ready, source: undefined }],
+    [{ ...ready, version: undefined }], [{ ...ready, reason: 'bad' }]]) {
+    source.respond = () => ({ items, cleanup: { token: 'bad', rows } } as Result)
+    await click(entry())
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+    assert.ok(renderer.root.findByProps({ 'data-atlas-error': 'failed' }))
+  }
+  for (const step of [{ leaf: 'jobs', state: 'remove' }, { leaf: 'jobs', state: 'start', cleanup: true },
+    { leaf: 'jobs', state: 'pending', version: upgrade }, { leaf: 'jobs', state: 'pending', cleanup: true, version: downgrade }] as const) {
+    source.read = () => ({ items, batches: [{ id: 'invalid', state: 'cancelled', steps: [
+      { leaf: 'quick', state: 'pending', cleanup: true }, step,
+    ] }] })
+    await tick()
+    assert.ok(entry().props.disabled)
+    assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
+  }
+  assert.ok(commands.every(cmd => cmd.action === 'cleanup'))
 })
 
 test('runtime master pauses the full selection, preserves a direct run and resumes the remembered members', async t => {
