@@ -8,7 +8,7 @@ const packageName = (leaf: Leaf) => `@miorin/${catalog[leaf]}`
 
 function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): Inventory {
   const name = packageName(leaf)
-  const id = leaf === 'quick' ? 'workspace-switcher' : catalog[leaf]
+  const id = leaf === 'quick' ? 'workspace-switcher' : leaf === 'agentPreset' ? 'dsh-preset-switch' : catalog[leaf]
   if (bundles.some(other => other.enabled && other.name !== name &&
     other.rows.some(row => row.rowId === id || row.moduleName === name))) return 'conflict'
 

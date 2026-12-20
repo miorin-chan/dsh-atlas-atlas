@@ -1,4 +1,4 @@
-import { catalog, groups, type Change, type Command, type Failure, type Item, type Leaf, type Result, type Status } from './requests.js'
+import { catalog, groups, isTopic, type Change, type Command, type Failure, type Item, type Leaf, type Result, type Status } from './requests.js'
 
 export type Installed = { source: string; active: boolean; rowDisabled: boolean }
 export type Inventory = Installed | null | 'conflict' | 'unverified'
@@ -39,7 +39,7 @@ function validCommand(value: unknown): value is Command {
   return Array.isArray(value.changes) && value.changes.length <= leaves.length * 4 && value.changes.every(entry => {
     if (!object(entry) || !leaves.includes(entry.leaf as Leaf) || !revision(entry.revision)
       || !allowed(entry.leaf as Leaf, entry.owner, entry.demand)) return false
-    if (entry.paused !== undefined && (entry.paused !== true || entry.owner !== 'topic:runtime' || entry.demand !== 'release'
+    if (entry.paused !== undefined && (entry.paused !== true || !isTopic(entry.owner) || entry.demand !== 'release'
       || entry.revision === 0)) return false
     const key = `${entry.leaf}/${entry.owner}`
     if (seen.has(key)) return false
@@ -51,7 +51,7 @@ function validRecord(leaf: Leaf, state: unknown): state is RecordState {
   if (!object(state)) return false
   const { requests, revisions, observed } = state
   return object(requests) && object(revisions)
-    && (state.paused === undefined || (state.paused === true && !!revisions['topic:runtime'] && !requests['topic:runtime']))
+    && (state.paused === undefined || (state.paused === true && Object.keys(revisions).some(owner => isTopic(owner) && !requests[owner])))
     && Object.entries(revisions).every(([owner, n]) => allowed(leaf, owner, 'release') && revision(n) && n > 0)
     && Object.entries(requests).every(([owner, v]) => Object.hasOwn(revisions, owner) && v !== 'release' && allowed(leaf, owner, v))
     && (observed === null || (object(observed) && typeof observed.source === 'string' && !!observed.source
@@ -98,9 +98,9 @@ function stage(ledger: Ledger, inventory: Record<Leaf, Inventory>, changes: Chan
     const state = ledger[leaf] ??= initial(inventory[leaf])
     if ((state.revisions[owner] ?? 0) !== revision) return undefined
     const before = state.requests[owner] ?? 'release'
-    const wasPaused = owner === 'topic:runtime' && state.paused
+    const wasPaused = isTopic(owner) && state.paused
     if (before === demand && Boolean(wasPaused) === Boolean(paused)) continue
-    if (owner === 'topic:runtime') state.paused = paused
+    if (isTopic(owner)) state.paused = paused
     if (demand === 'release') delete state.requests[owner]
     else state.requests[owner] = demand
     state.revisions[owner] = revision + 1

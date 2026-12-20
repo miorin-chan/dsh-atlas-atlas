@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { test, type TestContext } from 'node:test'
 import { createController, type Inventory, type Driver } from '../lib/controller.js'
 import { profileStore } from '../lib/store.js'
-import { catalog, groups, type Change, type Leaf, type Result } from '../lib/requests.js'
+import { catalog, defaults, groups, topicSelection, type Change, type Leaf, type Result, type TopicOwner } from '../lib/requests.js'
 
 const focus = 'scenario:focus', background = 'scenario:background'
 const run = (leaf: Leaf, owner: Change['owner'], revision = 0): Change => ({ leaf, owner, demand: 'run', revision })
@@ -128,6 +128,88 @@ test('pausing the runtime theme remembers only chosen members across restart and
   assert.equal(item(resumed, 'acp').requests['topic:runtime'], 'run')
   assert.equal(item(resumed, 'byo').actual, 'absent')
   assert.equal((await f.apply([{ ...run('counts', focus), paused: true }])).error, 'invalid')
+})
+
+test('topics use independent packages once, with explicit defaults and no implicit runtime or whale request', async t => {
+  const leaves = Object.values(catalog)
+  assert.equal(new Set(leaves).size, 28)
+  assert.ok(leaves.every(id => !id.startsWith('dsh-atlas-')))
+  const topics = Object.keys(defaults) as TopicOwner[]
+  const members = topics.flatMap(owner => groups[owner])
+  assert.equal(new Set(members).size, members.length)
+  const f = fixture(t)
+  const { items } = await f.host.snapshot()
+  assert.deepEqual(topicSelection(items, 'topic:runtime').changes, [])
+  assert.deepEqual(topicSelection(items.filter(row => row.leaf !== 'history'), 'topic:session').changes, [])
+  for (const owner of ['topic:session', 'topic:list'] as const) {
+    const { checked, changes } = topicSelection(items, owner)
+    assert.equal(checked, false)
+    const chosen = changes.map(change => change.leaf)
+    assert.deepEqual(chosen, groups[owner].filter(leaf => leaf !== 'whale'))
+    assert.equal(changes.length, owner === 'topic:list' ? 9 : 14)
+    assert.equal((await f.apply(changes, names(chosen.slice(1)))).error, 'confirmation')
+    assert.ok(chosen.every(key => !f.inventory[key]))
+    const result = await f.apply(changes, names(chosen))
+    assert.equal(result.undo!.length, changes.length)
+    assert.ok(chosen.every(key => item(result, key).actual === 'running'))
+  }
+  assert.equal(f.inventory.whale, null)
+  assert.equal(f.writes.length, 46)
+})
+
+test('scenes and topics share history, background jobs and counts in either withdrawal order', async t => {
+  for (const topicsFirst of [false, true]) {
+    const f = fixture(t)
+    const topics = [run('history', 'topic:session'), run('counts', 'topic:list'), run('jobs', 'topic:list')]
+    const scenes = [run('history', focus), run('counts', focus), run('counts', background), run('jobs', background)]
+    const installed = names(['history', 'counts', 'jobs'])
+    const [first, second] = topicsFirst ? [topics, scenes] : [scenes, topics]
+    const saved = await f.apply(first, installed)
+    const shared = await f.apply(second)
+    assert.equal(f.writes.length, 6)
+    assert.deepEqual(item(shared).requests, { 'topic:list': 'run', [focus]: 'run', [background]: 'run' })
+    const held = await f.apply(saved.undo!)
+    assert.ok(['history', 'counts', 'jobs'].every(key => item(held, key as Leaf).actual === 'running'))
+    assert.equal(f.writes.length, 6)
+    const end = await f.apply(shared.undo!)
+    assert.equal(end.items.filter(row => row.status === 'cleanup-candidate').length, 3)
+    assert.equal(f.writes.length, 9)
+  }
+})
+
+test('custom list pause restores only its own selection after restart, including the optional member', async t => {
+  const f = fixture(t)
+  const list = 'topic:list'
+  const initial = await f.apply([run('whale', list), run('counts', list), run('counts', background),
+    run('history', 'topic:session')], names(['counts', 'whale', 'history']))
+  const pause = topicSelection(initial.items, list)
+  assert.ok(pause.checked)
+  const paused = await f.apply(pause.changes)
+  assert.equal(item(paused, 'whale').actual, 'stopped')
+  assert.equal(item(paused).actual, 'running')
+  assert.equal(item(paused, 'history').paused, undefined)
+  const restarted = f.restart()
+  const resume = topicSelection((await restarted.snapshot()).items, list)
+  assert.deepEqual(resume.changes.map(change => change.leaf), ['counts', 'whale'])
+  const resumed = await restarted.submit({ action: 'apply', changes: resume.changes })
+  assert.equal(item(resumed, 'whale').actual, 'running')
+  assert.equal(item(resumed, 'jobs').actual, 'absent')
+  assert.equal((await restarted.submit({ action: 'apply', changes: pause.changes })).error, 'stale')
+  assert.deepEqual(item(resumed).requests, { [background]: 'run', [list]: 'run' })
+})
+
+test('a stale shared member or a foreign topic blocks the entire batch without changing other leaves', async t => {
+  const f = fixture(t)
+  const { items } = await f.host.snapshot()
+  const { changes } = topicSelection(items, 'topic:list')
+  const first = await f.apply([run('counts', 'topic:list')], names(['counts']))
+  await f.apply(first.undo!)
+  const before = f.store.read()
+  assert.equal((await f.apply(changes, names(defaults['topic:list']))).error, 'stale')
+  assert.equal((await f.apply([run('counts', 'topic:session')])).error, 'invalid')
+  assert.equal((await f.apply([run('history', 'topic:list')])).error, 'invalid')
+  assert.deepEqual(f.store.read(), before)
+  assert.deepEqual(f.writes, ['install counts', 'true counts', 'false counts'])
 })
 
 test('failure after installation stops the batch, survives restart, and requires explicit retry', async t => {

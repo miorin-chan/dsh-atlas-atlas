@@ -32,11 +32,12 @@ function fixture(bundles: object[], plugins: object[], application: ChangeResult
   return { calls, manager, driver: createDriver(manager, pkg => `/local/${pkg}`) }
 }
 
-test('one full host inventory resolves all seven leaves, including the distinct quick search row', async () => {
+test('one full host inventory resolves all members, including the distinct quick search row', async () => {
   const { calls, driver } = fixture([direct], [active])
   const { quick, ...missing } = await driver.read()
   assert.deepEqual(calls, [['bundles'], ['plugins']])
-  assert.deepEqual(missing, { acp: null, byo: null, collapsed: null, history: null, jobs: null, counts: null })
+  assert.equal(Object.keys(missing).length, 27)
+  assert.ok(Object.values(missing).every(value => value === null))
   assert.ok(quick && typeof quick === 'object')
   assert.equal(quick.active, true)
   assert.equal(quick.rowDisabled, false)
@@ -45,6 +46,19 @@ test('one full host inventory resolves all seven leaves, including the distinct 
     assert.ok(changed.quick && typeof changed.quick === 'object')
     assert.notEqual(changed.quick.source, quick.source)
   }
+})
+
+test('agent preset switch requires the standalone dsh-preset-switch row and detects a competing provider', async () => {
+  const name = '@miorin/dsh-agent-preset-switch'
+  const row = { rowId: 'dsh-preset-switch', moduleName: name, entryId: 'include/dsh-preset-switch' }
+  const bundle = { ...direct, name, rows: [row] }
+  const plugin = { ...active, moduleName: name, entryId: row.entryId }
+  const result = (await fixture([bundle], [plugin]).driver.read()).agentPreset
+  assert.ok(result && typeof result === 'object' && result.active)
+  const invalid = { ...bundle, rows: [{ ...row, rowId: 'dsh-agent-preset-switch' }] }
+  assert.equal((await fixture([invalid], [plugin]).driver.read()).agentPreset, 'unverified')
+  const other = { ...bundle, name: 'other', rows: [{ ...row, moduleName: 'other' }] }
+  assert.equal((await fixture([bundle, other], [plugin]).driver.read()).agentPreset, 'conflict')
 })
 
 test('bundle off and native row off are distinct and preserve the same install identity', async () => {
