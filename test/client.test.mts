@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test'
 import { createElement as h } from 'react'
 import { act, create } from 'react-test-renderer'
 import { topics, type Topic } from '../lib/atlas.js'
-import { catalog, defaults, groups, ROUTE, type Batch, type Command, type Item, type Leaf, type Result } from '../lib/requests.js'
+import { catalog, defaults, groups, ROUTE, type Batch, type Command, type Item, type Leaf, type Result, type VersionRow } from '../lib/requests.js'
 import { LABELS, type Language } from '../src/client/labels.ts'
 
 const globals = globalThis as Record<string, unknown>
@@ -640,6 +640,191 @@ test('malformed progress cannot offer controls or replace the last readable snap
   await tick()
   assert.ok(renderer.root.findByProps({ 'data-atlas-stop': '' }))
   assert.deepEqual(commands, [])
+})
+
+const upgrade = { kind: 'upgrade', from: '1.0.0', to: '1.2.0' } as const
+const downgrade = { kind: 'downgrade', from: '2.0.0', to: '1.3.0' } as const
+
+for (const view of ['tab', 'page'] as const) {
+  test(`${view} checks versions only on request and submits only the token from the confirmed preview`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { renderer, click, commands, source, items, tick, type, master, ctx } = await setup(t, [
+      item('counts', { actual: 'running', status: 'satisfied', requests: { 'topic:list': 'run', 'scenario:focus': 'run', user: 'keep' } }),
+      item('jobs', { actual: 'stopped', status: 'satisfied', requests: { user: 'keep' } }),
+      item('quick', { actual: 'running', status: 'satisfied', requests: { user: 'run' } }),
+    ], view)
+    const rows: VersionRow[] = [
+      { leaf: 'quick', kind: 'skip', from: '1.0.0', reason: 'local' }, { leaf: 'counts', ...upgrade }, { leaf: 'jobs', ...downgrade },
+    ]
+    source.respond = cmd => cmd.action === 'versions' ? { items, review: { token: `review-${commands.length}`, rows } } : { items }
+    const check = () => click(renderer.root.findByProps({ 'data-atlas-versions': '' }))
+    await type('ACP')
+    await tick()
+    assert.deepEqual(commands, [])
+    await check()
+    const dialog = () => renderer.root.findByType('dialog')
+    assert.deepEqual(dialog().findAllByType('li').map(li => [li.props['data-atlas-version'], li.props['data-kind']]),
+      [['counts', 'upgrade'], ['jobs', 'downgrade'], ['quick', 'skip']])
+    assert.deepEqual(dialog().findAllByType('code').map(node => node.children[0]), ['counts', 'jobs', 'quick'].map(leaf => item(leaf).packageName))
+    for (const lang of Object.keys(LABELS) as Language[]) {
+      await act(async () => { ctx.select(lang) })
+      const labels = LABELS[lang]
+      assert.equal(dialog().props['aria-label'], labels.versionTitle)
+      const sources = dialog().findByProps({ 'data-atlas-version': 'counts' }).findByProps({ 'data-version-sources': '' }).children.join('')
+      for (const label of [labels.focus, labels.listName, labels.user]) assert.ok(sources.includes(label))
+      const text = JSON.stringify(renderer.toJSON())
+      for (const label of [labels.versionImpact, labels.upgrade, labels.downgrade, labels.skip, labels.versionLocal, '1.2.0', '2.0.0']) {
+        assert.ok(text.includes(label))
+      }
+    }
+    await tick()
+    await click(dialog().findByProps({ 'data-atlas-version-cancel': '' }))
+    assert.deepEqual(commands, [{ action: 'versions' }])
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+    await type('')
+    await check()
+    assert.ok(master('workspace').props.disabled)
+    await click(dialog().findByProps({ 'data-atlas-align': '' }))
+    assert.deepEqual(commands, [{ action: 'versions' }, { action: 'versions' }, { action: 'align', token: 'review-2' }])
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+  })
+}
+
+test('empty and all-skipped version checks explain the results without offering a write', async t => {
+  const { renderer, click, source, items, commands } = await setup(t)
+  const reasons = ['current', 'local', 'unverified', 'override', 'busy', 'incompatible', 'lookup', 'service', 'unused'] as const
+  const rows: VersionRow[] = []
+  source.respond = () => ({ items, review: { token: 'nothing-to-change', rows } })
+  for (const count of [0, reasons.length]) {
+    if (count) reasons.forEach((reason, i) => rows.push({ kind: 'skip', leaf: items[i].leaf, reason }))
+    await click(renderer.root.findByProps({ 'data-atlas-versions': '' }))
+    const dialog = renderer.root.findByType('dialog')
+    assert.equal(dialog.findAllByType('li').length, count)
+    assert.equal(dialog.findAllByProps({ 'data-atlas-align': '' }).length, 0)
+    assert.ok(JSON.stringify(renderer.toJSON()).includes(count ? LABELS.zh.versionService : LABELS.zh.versionEmpty))
+    await click(dialog.findByProps({ 'data-atlas-version-cancel': '' }))
+  }
+  assert.deepEqual(commands, [{ action: 'versions' }, { action: 'versions' }])
+})
+
+test('version progress can be stopped across windows and must be reviewed again before resuming', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, source, items, commands, tick, click, busy } = await setup(t, [
+    item('quick', { actual: 'running', status: 'satisfied' }), item('jobs', { actual: 'stopped', status: 'satisfied' }),
+  ], 'page')
+  const batch: Batch = { id: 'other-window', state: 'running', steps: [
+    { leaf: 'quick', version: upgrade, state: 'align' }, { leaf: 'jobs', version: downgrade, state: 'pending' },
+  ] }
+  source.read = () => ({ batches: [batch], items })
+  source.respond = cmd => {
+    if (cmd.action === 'cancel') batch.state = 'cancelling'
+    if (cmd.action === 'versions') return { items, review: { id: cmd.id, token: 'renewed', rows: [{ leaf: 'jobs', ...downgrade }] } }
+    return { batches: [batch], items }
+  }
+  await tick()
+  assert.equal(busy(), true)
+  assert.ok(renderer.root.findByProps({ 'data-atlas-versions': '' }).props.disabled)
+  const step = renderer.root.findByProps({ 'data-atlas-step': 'quick' })
+  assert.equal(step.props['data-step-state'], 'align')
+  assert.equal(step.props['aria-current'], 'step')
+  assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.stepAlign))
+  await click(renderer.root.findByProps({ 'data-atlas-stop': '' }))
+  assert.deepEqual(commands, [{ action: 'cancel', id: batch.id }])
+  assert.ok(renderer.root.findByProps({ 'data-atlas-batch': 'cancelling' }))
+  batch.steps[0].state = 'done'
+  batch.state = 'cancelled'
+  await tick(400)
+  assert.equal(renderer.root.findByType('progress').props.value, 1)
+  await click(renderer.root.findByProps({ 'data-atlas-resume': '' }))
+  assert.deepEqual(commands.at(-1), { action: 'versions', id: batch.id })
+  assert.deepEqual(renderer.root.findByType('dialog').findAllByType('li').map(li => li.props['data-atlas-version']), ['jobs'])
+  await click(renderer.root.findByProps({ 'data-atlas-align': '' }))
+  assert.deepEqual(commands.at(-1), { action: 'align', token: 'renewed' })
+  assert.equal(commands.length, 3)
+})
+
+test('an interrupted replacement reviews missing packages, original switches and the current batch id', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, click, tick, commands, source, items } = await setup(t, [
+    item('jobs', { status: 'removed', requests: { user: 'keep' } }),
+    item('counts', { status: 'removed', requests: { 'scenario:background': 'run', user: 'keep' } }),
+  ])
+  const version = { ...downgrade, missing: true } as const
+  const same = { ...version, kind: 'reinstall', to: version.from } as const
+  const batch: Batch = { id: 'interrupted', state: 'restart-required', steps: [
+    { leaf: 'jobs', version: same, state: 'restart-required' }, { leaf: 'counts', version, state: 'pending' },
+  ] }
+  source.read = () => ({ items, batches: [batch] })
+  source.respond = () => ({ items, review: { id: batch.id, token: 'retry-token', rows: batch.steps.map(step => ({ leaf: step.leaf, ...step.version! })) } })
+  await tick()
+  assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
+  batch.state = 'interrupted'
+  batch.steps[0].state = 'pending'
+  await tick()
+  assert.deepEqual(commands, [])
+  await click(renderer.root.findByProps({ 'data-atlas-resume': '' }))
+  assert.deepEqual(renderer.root.findAllByProps({ 'data-atlas-reinstall': '' }).map(node => node.children[0]),
+    [LABELS.zh.reinstallDisabled, LABELS.zh.reinstallEnabled])
+  assert.equal(renderer.root.findByProps({ 'data-atlas-version': 'jobs' }).props['data-kind'], 'reinstall')
+  const confirm = () => renderer.root.findByProps({ 'data-atlas-align': '' })
+  assert.equal(confirm().props.disabled, false)
+  batch.id = 'superseded'
+  await tick()
+  assert.ok(confirm().props.disabled)
+  await act(async () => confirm().props.onClick())
+  assert.deepEqual(commands, [{ action: 'versions', id: 'interrupted' }])
+})
+
+test('changes to the source revision invalidate a version preview even if the request is restored', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const counts = item('counts', { actual: 'running', status: 'satisfied', requests: { user: 'run' }, revisions: { user: 3 } })
+  const { renderer, source, items, click, tick, commands } = await setup(t, [counts])
+  source.respond = () => ({ items, review: { token: 'old', rows: [{ leaf: 'counts', ...upgrade }] } })
+  await click(renderer.root.findByProps({ 'data-atlas-versions': '' }))
+  counts.revisions.user = 5
+  await tick()
+  const confirm = renderer.root.findByProps({ 'data-atlas-align': '' })
+  assert.ok(confirm.props.disabled)
+  assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.versionStale))
+  await act(async () => confirm.props.onClick())
+  assert.deepEqual(commands, [{ action: 'versions' }])
+})
+
+for (const permission of ['installBundle', 'removeBundle', 'updateBundle', 'setBundleEnabled']) {
+  test(`version checks and recovery respect the ${permission} permission`, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const { renderer, source, items, commands, tick } = await setup(t, [], 'tab', `pluginManager/${permission}`)
+    source.read = () => ({ items, batches: [{ id: 'blocked', state: 'failed', steps: [{ leaf: 'counts', state: 'failed', version: upgrade }] }] })
+    await tick()
+    for (const key of ['data-atlas-versions', 'data-atlas-resume']) {
+      const button = renderer.root.findByProps({ [key]: '' })
+      assert.ok(button.props.disabled)
+      await act(async () => button.props.onClick())
+    }
+    assert.deepEqual(commands, [])
+  })
+}
+
+test('malformed version previews and mixed batches fail closed without a path to ordinary resume', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, source, items, click, commands, tick } = await setup(t, [item('jobs', { status: 'install' })])
+  const row = { leaf: 'counts', ...upgrade } as const
+  for (const review of [undefined, { token: '', rows: [row] }, { token: 'v', rows: [row, row] },
+    { token: 'v', rows: [{ ...row, kind: 'downgrade' }] }, { token: 'v', rows: [{ ...row, to: 'latest' }] },
+    { token: 'v', rows: [{ ...row, leaf: 'unknown' }] }, { token: 'v', rows: [{ ...row, missing: true }] },
+    { token: 'v', rows: [{ leaf: 'counts', kind: 'skip', reason: 'invalid' }] }, { token: 'v', id: 'other', rows: [row] }]) {
+    source.respond = () => ({ items, review } as Result)
+    await click(renderer.root.findByProps({ 'data-atlas-versions': '' }))
+    assert.equal(renderer.root.findAllByType('dialog').length, 0)
+    assert.ok(renderer.root.findByProps({ 'data-atlas-error': 'failed' }))
+  }
+  source.read = () => ({ items, batches: [{ id: 'mixed', state: 'cancelled', steps: [
+    { leaf: 'counts', state: 'pending', version: upgrade }, { leaf: 'jobs', state: 'pending' },
+  ] }] })
+  await tick()
+  assert.ok(renderer.root.findByProps({ 'data-atlas-versions': '' }).props.disabled)
+  assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
+  assert.ok(commands.every(cmd => cmd.action === 'versions'))
 })
 
 test('runtime master pauses the full selection, preserves a direct run and resumes the remembered members', async t => {
