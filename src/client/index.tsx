@@ -6,9 +6,10 @@ import { Button, IconChevronDownOutlineRegular, IconRightUpOutlineRegular, Modal
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-plugin-manager/remote'
-import { useId, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { topics, type Topic } from '../lib/atlas.js'
-import { groups, topicSelection, type Demand, type Item, type Owner } from '../lib/requests.js'
+import { groups, topicSelection, type Batch, type Demand, type Item, type Owner } from '../lib/requests.js'
+import { activeBatch, batchLabels, failureLabels, resumePlan, stepLabel, stepLabels } from './batches.js'
 import { LABELS, type AtlasLabelKey, type Language } from './labels.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
 import { knownState, MemberSearch, useMemberSearch } from './member-search.js'
@@ -48,6 +49,51 @@ export function apply(ctx: ClientContext): void {
   const active = () => ctx.locale.getSnapshot().active
   const resolve = (text: Record<Language, string>) => ctx.locale.resolveText(text)
 
+  function summary({ state, steps }: Batch) {
+    const done = steps.filter(step => step.state === 'done').length
+    const current = steps.find(step => step.state === 'install' || step.state === 'start' || step.state === 'stop')
+    const action = current && `${resolve(MEMBER_CATALOG[current.leaf].title)} · ${t(stepLabels[current.state])}`
+    return { done, current, action, title: t(batchLabels[state]), progress: `${t('stepDone')} ${done}/${steps.length}` }
+  }
+
+  function BatchProgress({ batch, requests, writable, canInstall }: {
+    batch: Batch; requests: ReturnType<typeof useRequests>; writable: boolean; canInstall: boolean
+  }) {
+    const { items, busy, saving, stopping, confirmation, readFailed, stop, resume } = requests
+    const { id, state, steps, error } = batch
+    const heading = useId()
+    const panel = useRef<HTMLDivElement>(null)
+    const running = activeBatch(batch)
+    const plan = items && resumePlan(batch, items)
+    const { done, current, action, title, progress } = summary(batch)
+    // Bring the controls into view once after confirmation, without moving other windows or following every poll.
+    useEffect(() => {
+      if (saving && running) panel.current?.scrollIntoView({ block: 'start' })
+    }, [saving, running])
+    return <div data-atlas-batch={state} role="group" aria-labelledby={heading} ref={panel}>
+      <div className="atlas-line atlas-batch-heading">
+        <div>
+          <strong id={heading}>{title}</strong> · {progress}
+          {action && <div>{action}</div>}
+        </div>
+        {state === 'running' && <Button size="sm" variant="outline" data-atlas-stop="" disabled={!writable || stopping}
+          onClick={() => void stop(id)}>{t('stopBatch')}</Button>}
+        {plan && <Button size="sm" variant="outline" data-atlas-resume=""
+          disabled={!writable || busy || !!readFailed || !!confirmation || plan.needsVoice || (!canInstall && !!plan.command.installs.length)}
+          onClick={() => resume(plan.command)}>{t('resumeBatch')}</Button>}
+      </div>
+      <progress aria-labelledby={heading} aria-valuetext={progress} max={steps.length} value={done} />
+      {error && error !== 'restart-required' && <div role="alert" data-atlas-error={error}>{t(failureLabels[error])}</div>}
+      {plan?.needsVoice && error !== 'voiceRequired' && <div role="alert">{t('voiceRequired')}</div>}
+      <ol tabIndex={0} aria-labelledby={heading}>
+        {steps.map(step => <li key={step.leaf} data-atlas-step={step.leaf} data-step-state={step.state}
+          aria-current={current === step ? 'step' : undefined}>
+          <span>{resolve(MEMBER_CATALOG[step.leaf].title)}</span><span>{t(stepLabel(step, items ?? []))}</span>
+        </li>)}
+      </ol>
+    </div>
+  }
+
   function Sources({ item }: { item: Item }) {
     const { requests, status } = item
     const kept = owners.filter(owner => requests[owner])
@@ -69,9 +115,17 @@ export function apply(ctx: ClientContext): void {
     const plugins = useRemoteAccess('pluginManager/listPlugins')
     const writable = useRemoteAccess('pluginManager/setBundleEnabled')
     const canInstall = useRemoteAccess('pluginManager/installBundle')
-    const { items, busy, error, readFailed, confirmation, submit, retry, cancel, refresh } = useRequests(
-      bundles && plugins, writable, canInstall,
-    )
+    const requests = useRequests(bundles && plugins, writable, canInstall)
+    const { items, batches, busy, error, readFailed, confirmation, submit, retry, cancel, refresh } = requests
+    const resuming = confirmation?.action === 'resume' && batches.find(batch => batch.id === confirmation.id)
+    const switches = resuming ? resuming.steps.filter(step => {
+      const item = items?.find(item => item.leaf === step.leaf)
+      return step.state !== 'done' && step.state !== 'blocked' && (item?.status === 'start' || item?.status === 'stop')
+    }) : []
+    const locked = !writable || busy || !!readFailed || !!confirmation
+    const restart = new Set(batches.filter(batch => batch.state === 'restart-required').flatMap(batch => batch.steps.map(step => step.leaf)))
+    const processing = new Set(batches.filter(activeBatch).flatMap(batch => batch.steps.map(step => step.leaf)))
+    const pendingChange = ({ status }: Item) => status === 'install' || status === 'start' || status === 'stop'
     const search = useMemberSearch(items, resolve)
     const reasonLabel = useReasonLabel(language, t)
     const groupId = useId()
@@ -91,8 +145,8 @@ export function apply(ctx: ClientContext): void {
       const owner = `topic:${topic}` as const
       const ask = t(item.paused ? 'paused' : 'ask', { name: t(names[owner]) })
       const change = (owner: Owner, demand: Demand) => void submit([{ leaf, owner, demand, revision: revisions[owner] ?? 0 }])
-      const disabled = !writable || busy || !!confirmation || !state || (!canInstall && actual === 'absent')
-      const pending = status === 'install' || status === 'start' || status === 'stop'
+      const disabled = locked || restart.has(leaf) || !state || (!canInstall && actual === 'absent')
+      const pending = !processing.has(leaf) && pendingChange(item)
       const alert = pending ? t('pending') : status === 'conflict' || status === 'unverified' || status === 'external-start'
         || status === 'external-stop' || status === 'source-changed' || status === 'removed' ? t(status) : undefined
       return <article key={leaf} data-leaf={leaf} data-user={requests.user ?? 'release'} data-paused={!!item.paused}
@@ -136,8 +190,8 @@ export function apply(ctx: ClientContext): void {
       const { checked, changes } = topicSelection(items ?? [], `topic:${id}`)
       const selection = rows.filter(item => changes.some(change => change.leaf === item.leaf))
       const blocked = !checked && selection.some(item => item.needsVoiceInput)
-      const disabled = blocked || search.filtering || !changes.length || !writable || busy || !!confirmation
-        || selection.some(item => !knownState(item) || (!canInstall && item.actual === 'absent' && !checked))
+      const disabled = blocked || search.filtering || !changes.length || locked
+        || selection.some(item => restart.has(item.leaf) || !knownState(item) || (!canInstall && item.actual === 'absent' && !checked))
       const action = search.filtering ? t('filtered') : blocked ? t('voiceRequired') : !changes.length ? t('choose') : checked ? t('pause')
         : selection.some(item => item.paused) ? t('resume') : t('startDefaults')
       const description = !blocked && !search.filtering && changes.length ? `${action} (${changes.length})` : action
@@ -155,7 +209,8 @@ export function apply(ctx: ClientContext): void {
       if (!rows.length) return null
       const visible = search.filtering || !!expanded[id]
       const listId = `${groupId}-${id}`
-      const issues = rows.filter(item => !['satisfied', 'idle', 'cleanup-candidate'].includes(item.status)).length
+      const issues = rows.filter(item => pendingChange(item) ? !processing.has(item.leaf)
+        : !['satisfied', 'idle', 'cleanup-candidate'].includes(item.status)).length
       const heading = <>{t(id)}<span className="atlas-hint">{rows.length}</span>
         {issues > 0 && <span className="atlas-warning">{t('attention')} {issues}</span>}</>
       return <section key={id} data-section={id} aria-labelledby={`${listId}-title`}>
@@ -172,7 +227,7 @@ export function apply(ctx: ClientContext): void {
       </section>
     }
 
-    return <div data-atlas-manager="" aria-busy={busy}>
+    return <><div data-atlas-manager="" aria-busy={busy}>
       <style>{CSS}</style>
       <div className="atlas-line">
         <span className="atlas-hint">{t('intro')}</span>
@@ -181,10 +236,9 @@ export function apply(ctx: ClientContext): void {
       {(!writable || !canInstall) && <div role="alert">{t('writeDenied')}</div>}
       {readFailed && <div role="alert">{t(readFailed === 'unverified' ? 'unverified' : 'failed')}
         <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button></div>}
-      {error && <div role="alert" data-atlas-error={error}>
-        {t(error === 'read-only' ? 'writeDenied' : error === 'restart-required' ? 'restart' : error === 'invalid' ? 'failed' : error)}
-      </div>}
-      {busy && <progress aria-label={t('saving')} />}
+      {error && <div role="alert" data-atlas-error={error}>{t(failureLabels[error])}</div>}
+      {busy && !batches.some(activeBatch) && <progress aria-label={t('saving')} />}
+      {batches.map(batch => <BatchProgress key={batch.id} batch={batch} requests={requests} writable={writable} canInstall={canInstall} />)}
       {!items && !readFailed && <div role="status">{t('loading')}</div>}
       {items && <MemberSearch search={search} t={t} />}
       {topics.map(section)}
@@ -192,14 +246,30 @@ export function apply(ctx: ClientContext): void {
         closeLabel={t('closeDialog')} onClose={cancel}
         footer={<>
           <Button variant="ghost" size="sm" data-modal-autofocus="" data-atlas-cancel="" onClick={cancel}>{t('cancel')}</Button>
-          <Button variant="outline" size="sm" data-atlas-confirm="" disabled={busy || !canInstall || !writable}
+          <Button variant="outline" size="sm" data-atlas-confirm="" disabled={busy || !!readFailed || !canInstall || !writable}
             onClick={() => { if (confirmation) void submit(confirmation) }}>{t('confirm')}</Button>
         </>}>
         {confirmation && <ul data-atlas-installs="" tabIndex={0} aria-label={t('review')}>
-          {confirmation.installs.map(name => <li key={name}><code>{name}</code></li>)}
+          {confirmation.installs.map(name => {
+            const item = items?.find(row => row.packageName === name)
+            return <li key={name}>
+              {resuming && item && <div>{resolve(MEMBER_CATALOG[item.leaf].title)}</div>}
+              <code>{name}</code>
+            </li>
+          })}
+          {switches.map(({ leaf }) => <li key={leaf} data-atlas-resume-switch="">
+            {resolve(MEMBER_CATALOG[leaf].title)} · {t(items?.find(item => item.leaf === leaf)?.status === 'start' ? 'pendingStart' : 'pendingStop')}
+          </li>)}
         </ul>}
       </Modal>
     </div>
+    {/* A live region inside the busy manager could defer all announcements until the operation finishes. */}
+    <div className="atlas-announcement" role="status" aria-atomic="true">
+      {batches.map(batch => {
+        const { title, progress, action } = summary(batch)
+        return <div key={batch.id}>{[title, progress, action].filter(Boolean).join(' · ')}</div>
+      })}
+    </div></>
   }
 
   ctx.effect(() => ctx.locale.register(NS, LABELS), `${NS}: locale`)

@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test'
 import { createElement as h } from 'react'
 import { act, create } from 'react-test-renderer'
 import { topics, type Topic } from '../lib/atlas.js'
-import { catalog, defaults, groups, ROUTE, type Command, type Item, type Leaf, type Result } from '../lib/requests.js'
+import { catalog, defaults, groups, ROUTE, type Batch, type Command, type Item, type Leaf, type Result } from '../lib/requests.js'
 import { LABELS, type Language } from '../src/client/labels.ts'
 
 const globals = globalThis as Record<string, unknown>
@@ -88,14 +88,18 @@ async function setup(t: TestContext, overrides: Item[] = [], view: 'page' | 'tab
   const commands: Command[] = []
   const items = (Object.keys(catalog) as Leaf[]).map(id => overrides.find(it => it.leaf === id) ?? item(id))
   const reads: AbortSignal[] = []
-  const source = { respond: (_command: Command): Result => ({ items, installs: [] }) }
+  const source = {
+    read: (): Result | Promise<Result> => ({ items }),
+    respond: (_command: Command): Result | Promise<Result> => ({ items, installs: [] }),
+  }
+  const scrolled: string[] = []
   globals.__DSH_TRANSPORT__ = {
     async fetch(url, init) {
       assert.equal(url, ROUTE)
-      if (init.method === 'GET') { reads.push(init.signal); return Response.json({ items }) }
+      if (init.method === 'GET') { reads.push(init.signal); return Response.json(await source.read()) }
       const cmd = JSON.parse(init.body)
       commands.push(cmd)
-      const result = source.respond(cmd)
+      const result = await source.respond(cmd)
       return Response.json(result, { status: result.error ? 409 : 200 })
     },
   }
@@ -104,7 +108,10 @@ async function setup(t: TestContext, overrides: Item[] = [], view: 'page' | 'tab
   await act(async () => {
     renderer = create(view === 'tab'
       ? h(ctx.slots.get('plugins.tab').render, { ...props, openPackage: name => opened.push(name) })
-      : ctx.slots.get('plugins.bundle.config').render(props))
+      : ctx.slots.get('plugins.bundle.config').render(props), {
+      createNodeMock: ({ props }) => props['data-atlas-batch']
+        ? { scrollIntoView: () => scrolled.push(props['data-atlas-batch']) } : null,
+    })
   })
   t.after(async () => {
     await act(async () => renderer.unmount())
@@ -121,7 +128,9 @@ async function setup(t: TestContext, overrides: Item[] = [], view: 'page' | 'tab
   const expand = topic => click(control(topic, 'expand'))
   const type = value => act(async () => renderer.root.findByType('input').props.onChange({ currentTarget: { value } }))
   const leaves = () => renderer.root.findAllByType('article').map(node => node.props['data-leaf'])
-  return { ctx, opened, renderer, row, button, click, items, commands, reads, source, master, expand, leaves, type }
+  const tick = (ms = 1600) => act(async () => { t.mock.timers.tick(ms) })
+  const busy = () => renderer.root.findByProps({ 'data-atlas-manager': '' }).props['aria-busy']
+  return { ctx, opened, renderer, row, button, click, items, commands, reads, source, master, expand, leaves, type, tick, busy, scrolled }
 }
 
 test('preview stays separate from actual state, cancel is read-only and apply sends only the confirmed package', async t => {
@@ -427,6 +436,212 @@ test('an open panel rereads source-only changes even when the same leaf stays ru
   assert.equal(commands.length, 0)
 })
 
+test('the initiating tab polls a pending apply, cancels independently and ignores a late progress read', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, source, items, commands, click, master, type, leaves, busy, tick, scrolled } = await setup(t)
+  const apply = Promise.withResolvers<Result>()
+  const late = Promise.withResolvers<Result>()
+  const batch: Batch = { id: 'last-topic', state: 'running', steps: [{ leaf: 'dictation', state: 'install' }] }
+  const selected = item('dictation', { status: 'install', requests: { 'topic:voice': 'run' } })
+  source.respond = command => {
+    if (command.action === 'preview') return { items: [selected], installs: [selected.packageName] }
+    if (command.action === 'cancel') {
+      batch.state = 'cancelling'
+      return { items, batches: [batch] }
+    }
+    source.read = () => ({ items, batches: [batch] })
+    return apply.promise
+  }
+  await click(master('voice'))
+  await click(renderer.root.findByProps({ 'data-atlas-confirm': '' }))
+  await tick(400)
+  assert.equal(busy(), true)
+  assert.ok(master('voice').props.disabled)
+  assert.equal(renderer.root.findByProps({ 'data-atlas-step': 'dictation' }).props['data-step-state'], 'install')
+  assert.deepEqual(scrolled, ['running'])
+  await type('ACP')
+  batch.steps[0].state = 'start'
+  await tick(400)
+  assert.deepEqual(leaves(), ['acp'])
+  assert.equal(renderer.root.findByProps({ 'data-atlas-step': 'dictation' }).props['data-step-state'], 'start')
+  await click(renderer.root.findByProps({ 'data-atlas-stop': '' }))
+  assert.deepEqual(commands.map(command => command.action), ['preview', 'apply', 'cancel'])
+  assert.deepEqual(commands.at(-1), { action: 'cancel', id: batch.id })
+  assert.equal(busy(), true)
+  assert.equal(renderer.root.findByProps({ 'data-atlas-batch': 'cancelling' }).findAllByProps({ 'data-atlas-stop': '' }).length, 0)
+  source.read = () => late.promise
+  await tick(400)
+  const cancelled: Result = { items, batches: [{ ...batch, state: 'cancelled', steps: [{ leaf: 'dictation', state: 'pending' }] }] }
+  source.read = () => cancelled
+  await act(async () => { apply.resolve(cancelled) })
+  await act(async () => { late.resolve({ items, batches: [batch] }) })
+  assert.equal(busy(), false)
+  assert.ok(renderer.root.findByProps({ 'data-atlas-batch': 'cancelled' }))
+  assert.deepEqual(scrolled, ['running'])
+  assert.equal(renderer.root.findByType('input').props.value, 'ACP')
+})
+
+test('topic warnings exclude work in progress while preserving native overrides and cancelled tasks', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, tick } = await setup(t, [
+    item('acp', { status: 'install' }), item('byo', { status: 'external-stop', actual: 'stopped' }),
+  ])
+  const batch: Batch = { id: 'runtime', state: 'running', steps: [{ leaf: 'acp', state: 'install' }, { leaf: 'byo', state: 'blocked' }] }
+  source.read = () => ({ items, batches: [batch] })
+  const count = () => renderer.root.findByProps({ 'data-section': 'runtime' }).findByProps({ className: 'atlas-warning' }).children.at(-1)
+  await tick()
+  assert.equal(count(), '1')
+  batch.state = 'cancelled'
+  batch.steps[0].state = 'pending'
+  await tick(400)
+  assert.equal(count(), '2')
+})
+
+test('a second window shows all members while filtering and can stop a batch started elsewhere', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, source, items, commands, click, button, type, busy, tick, scrolled, ctx } = await setup(t, [], 'page')
+  await type('ACP')
+  const batch: Batch = { id: 'other', state: 'running', steps: [
+    { leaf: 'jobs', state: 'done' }, { leaf: 'counts', state: 'stop' }, { leaf: 'whale', state: 'pending' },
+  ] }
+  source.read = () => ({ items, batches: [batch] })
+  source.respond = () => {
+    batch.state = 'cancelling'
+    return { items, batches: [batch] }
+  }
+  await tick()
+  assert.equal(busy(), true)
+  assert.ok(button('acp', 'run').props.disabled)
+  const progress = renderer.root.findByType('progress')
+  assert.equal(progress.props.max, 3)
+  assert.equal(progress.props.value, 1)
+  const panel = renderer.root.findByProps({ 'data-atlas-batch': 'running' })
+  assert.equal(panel.findByType('ol').props.tabIndex, 0)
+  assert.deepEqual(panel.findAllByType('li').map(node => [node.props['data-atlas-step'], node.props['data-step-state']]),
+    [['jobs', 'done'], ['counts', 'stop'], ['whale', 'pending']])
+  assert.equal(panel.findByProps({ 'aria-current': 'step' }).props['data-atlas-step'], 'counts')
+  assert.equal(renderer.root.findByProps({ className: 'atlas-announcement' }).props.role, 'status')
+  for (const lang of Object.keys(LABELS) as Language[]) {
+    await act(async () => { ctx.select(lang) })
+    const text = JSON.stringify(renderer.toJSON())
+    for (const label of ['batchRunning', 'stepStop', 'stepDone', 'stepPending', 'stopBatch']) assert.ok(text.includes(LABELS[lang][label]))
+  }
+  await click(panel.findByProps({ 'data-atlas-stop': '' }))
+  assert.deepEqual(commands, [{ action: 'cancel', id: 'other' }])
+  assert.equal(busy(), true)
+  batch.state = 'cancelled'
+  batch.steps[1].state = 'done'
+  await tick(400)
+  assert.equal(busy(), false)
+  assert.deepEqual(scrolled, [])
+})
+
+test('resume uses current work only, reopens install review and never replays done or blocked steps', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, commands, click, tick } = await setup(t, [
+    item('jobs', { status: 'install' }), item('counts', { status: 'stop', actual: 'running' }),
+    item('history', { status: 'install' }), item('whale', { status: 'install' }), item('acp', { status: 'install' }),
+    item('byo', { status: 'stop', actual: 'running' }),
+  ])
+  const batch: Batch = { id: 'partial', state: 'failed', error: 'failed', steps: [
+    { leaf: 'jobs', state: 'done' }, { leaf: 'counts', state: 'failed' }, { leaf: 'history', state: 'blocked' },
+    { leaf: 'whale', state: 'pending' },
+  ] }
+  source.read = () => ({ items, batches: [batch] })
+  await tick()
+  const resume = () => click(renderer.root.findByProps({ 'data-atlas-resume': '' }))
+  await resume()
+  const installs = [item('whale').packageName]
+  assert.deepEqual(renderer.root.findAllByType('code').map(node => node.children[0]), installs)
+  await click(renderer.root.findByProps({ 'data-atlas-cancel': '' }))
+  assert.deepEqual(commands, [])
+  await resume()
+  source.respond = () => {
+    source.read = () => ({ items })
+    return { items }
+  }
+  await click(renderer.root.findByProps({ 'data-atlas-confirm': '' }))
+  assert.deepEqual(commands, [{ action: 'resume', id: 'partial', installs, stops: ['counts'] }])
+  assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
+})
+
+test('a restart pauses retry and resume until the host reports interrupted, then a start needs no install approval', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, button, master, commands, click, tick } = await setup(t, [
+    item('acp', { status: 'start', actual: 'stopped', requests: { 'topic:runtime': 'run' } }),
+    item('byo', { status: 'idle', actual: 'stopped' }),
+  ], 'page', 'pluginManager/installBundle')
+  const batch: Batch = { id: 'restart', state: 'restart-required', steps: [{ leaf: 'acp', state: 'restart-required' }] }
+  source.read = () => ({ items, batches: [batch] })
+  await tick()
+  assert.equal(renderer.root.findAllByProps({ 'data-atlas-resume': '' }).length, 0)
+  assert.ok(button('acp', 'retry').props.disabled)
+  assert.ok(button('acp', 'runtime').props.disabled)
+  assert.ok(button('acp', 'keep').props.disabled)
+  assert.ok(master('runtime').props.disabled)
+  assert.equal(button('byo', 'runtime').props.disabled, false)
+  assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.batchRestart))
+  batch.state = 'interrupted'
+  batch.steps[0].state = 'pending'
+  await tick()
+  assert.equal(master('runtime').props.disabled, false)
+  assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.pendingStart))
+  assert.deepEqual(commands, [])
+  await click(renderer.root.findByProps({ 'data-atlas-resume': '' }))
+  assert.deepEqual(commands, [{ action: 'resume', id: 'restart', installs: [], stops: [] }])
+})
+
+test('pending members distinguish a remaining start or stop from work that has not begun', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, tick, ctx } = await setup(t, [
+    item('acp', { status: 'start', actual: 'stopped' }), item('byo', { status: 'stop', actual: 'running' }),
+    item('jobs', { status: 'install' }),
+  ])
+  source.read = () => ({ items, batches: [{ id: 'paused', state: 'cancelled', steps: [
+    { leaf: 'acp', state: 'pending' }, { leaf: 'byo', state: 'pending' }, { leaf: 'jobs', state: 'pending' },
+  ] }] })
+  await tick()
+  for (const lang of Object.keys(LABELS) as Language[]) {
+    await act(async () => { ctx.select(lang) })
+    const panel = renderer.root.findByProps({ 'data-atlas-batch': 'cancelled' })
+    assert.deepEqual(panel.findAllByType('li').map(node => node.findAllByType('span')[1].children[0]),
+      [LABELS[lang].pendingStart, LABELS[lang].pendingStop, LABELS[lang].stepPending])
+  }
+})
+
+test('a changed batch or wider install plan invalidates an open review without posting approvals', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, commands, click, tick } = await setup(t, [item('acp', { status: 'install' })])
+  const batch: Batch = { id: 'old', state: 'cancelled', steps: [{ leaf: 'acp', state: 'pending' }, { leaf: 'byo', state: 'pending' }] }
+  source.read = () => ({ items, batches: [batch] })
+  await tick()
+  for (const error of ['confirmation', 'stale']) {
+    await click(renderer.root.findByProps({ 'data-atlas-resume': '' }))
+    if (error === 'confirmation') items.find(item => item.leaf === 'byo')!.status = 'install'
+    else batch.id = 'new'
+    await tick()
+    await click(renderer.root.findByProps({ 'data-atlas-confirm': '' }))
+    assert.ok(renderer.root.findByProps({ 'data-atlas-error': error }))
+    assert.deepEqual(commands, [])
+  }
+})
+
+test('malformed progress cannot offer controls or replace the last readable snapshot', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { renderer, items, source, commands, button, tick } = await setup(t)
+  const step = { leaf: 'acp', state: 'install' } as const
+  const batch: Batch = { id: 'invalid', state: 'running', steps: [step, step] }
+  source.read = () => ({ items, batches: [batch] })
+  await tick()
+  assert.equal(renderer.root.findAllByProps({ 'data-atlas-stop': '' }).length, 0)
+  assert.ok(button('acp', 'run').props.disabled)
+  assert.ok(JSON.stringify(renderer.toJSON()).includes(LABELS.zh.failed))
+  batch.steps = [step]
+  await tick()
+  assert.ok(renderer.root.findByProps({ 'data-atlas-stop': '' }))
+  assert.deepEqual(commands, [])
+})
+
 test('runtime master pauses the full selection, preserves a direct run and resumes the remembered members', async t => {
   const owner = 'topic:runtime'
   const { renderer, items, source, click, commands, type } = await setup(t, [
@@ -440,7 +655,7 @@ test('runtime master pauses the full selection, preserves a direct run and resum
   assert.ok(master().props.disabled)
   await type('')
   source.respond = cmd => {
-    if (cmd.action === 'retry') throw new Error('unexpected retry')
+    if (cmd.action !== 'apply' && cmd.action !== 'preview') throw new Error('unexpected action')
     const pause = !!cmd.changes[0].paused
     if (cmd.action === 'preview') return { items: items.map(it => it.leaf === 'acp' ? { ...it, status: pause ? 'stop' : 'start' } : it) }
     for (const change of cmd.changes) {

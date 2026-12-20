@@ -60,7 +60,28 @@ ${SEARCH_FILTER_CSS}
 [data-atlas-manager] [role=alert] {
   margin-block: 4px; padding-inline-start: 8px; border-inline-start: 3px solid var(--dsw-alias-state-warn-primary);
 }
-[data-atlas-manager] progress { display: block; width: 100%; height: 4px; }
+[data-atlas-manager] progress { display: block; width: 100%; height: 4px; accent-color: var(--dsw-alias-brand-primary); }
+.atlas-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-atlas-batch] { padding-block: 12px; scroll-margin-block: 12px; border-bottom: .5px solid var(--dsw-alias-border-l2); }
+[data-atlas-batch] .atlas-batch-heading { flex-wrap: wrap; margin-block-end: 6px; font-variant-numeric: tabular-nums; }
+[data-atlas-batch] .atlas-batch-heading button {
+  height: auto; min-height: 28px; max-width: 100%; white-space: normal; margin-inline-start: auto;
+}
+[data-atlas-batch] ol {
+  max-height: min(28dvh, 210px); overflow-y: auto; margin: 6px 0 0; padding: 0; list-style: none;
+}
+[data-atlas-batch] ol:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
+}
+[data-atlas-step] {
+  display: grid; grid-template-columns: minmax(0, 1fr) fit-content(48%); gap: 0 12px; padding-block: 4px;
+}
+[data-atlas-step] span:last-child { color: var(--dsw-alias-label-secondary); text-align: end; }
+[data-atlas-step][aria-current=step] { font-weight: 600; }
+[data-atlas-step][data-step-state=failed] span:last-child { color: var(--dsw-alias-state-error-primary); }
+[data-atlas-step]:is([data-step-state=blocked], [data-step-state=restart-required]) span:last-child {
+  color: var(--dsw-alias-state-warn-primary);
+}
 [data-atlas-installs] {
   max-height: min(44dvh, 360px); overflow-y: auto; overscroll-behavior: contain;
   margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 20px;
@@ -74,6 +95,7 @@ ${SEARCH_FILTER_CSS}
   [data-atlas-manager] .atlas-group { padding-inline-start: 10px; }
 }
 @media (pointer: coarse) {
+  [data-atlas-batch] .atlas-batch-heading button { min-height: 36px; }
   [data-atlas-manager] .atlas-actions button, [data-atlas-manager] label[data-action], [data-atlas-manager] .atlas-expand { min-height: 36px; }
 }
 `
