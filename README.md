@@ -52,6 +52,19 @@ Atlas keeps the previous selection and skips local links, manual overrides and a
 Cancel between members. After an interruption, review the remaining versions again before confirming.
 If a replacement stopped after removal, the review explicitly identifies the missing installation and its selection.
 
+## Remove unused plugins
+
+Withdrawing the last request leaves the plugin installed.
+Choose **Check for unused plugins** in either manager view to see package names, versions, sources and current states.
+Atlas explains why it skips requested or running members, uncertain ownership and unfinished operations.
+
+Select the stopped plugins you want to remove, check the count and choose **Remove selected**.
+This affects all windows of the current profile and keeps local source files intact.
+Review again if another window changes a request.
+Cancellation takes effect after the current member.
+After a restart, choose **Review remaining plugins** and select the ones you still want to remove.
+Resuming a paused topic keeps your choices and asks before reinstalling missing members.
+
 ## Combine scenarios
 
 Open **Settings → Atlas** to combine a focused conversation layout with background work.
@@ -68,7 +81,5 @@ If another window changed the same request, reset the affected rows or discard t
 
 Manual overrides take precedence. Check both package and component switches under **Plugins → Installed**.
 After an interruption, review the current state and retry the unfinished steps.
-Withdrawing the last request leaves the plugin installed.
-You control removal through DSH.
 
 Atlas leaves older aggregate bundles alone and reports conflicts when another provider occupies the same plugin row.
