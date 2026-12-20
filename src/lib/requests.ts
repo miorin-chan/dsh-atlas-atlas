@@ -66,9 +66,15 @@ export interface Item {
   actual: Actual
   status: Status
 }
-export type Operation = 'install' | 'start' | 'stop'
+export type Direction = 'upgrade' | 'downgrade' | 'reinstall'
+export type SkipReason = 'current' | 'local' | 'unverified' | 'override' | 'busy' | 'incompatible' | 'lookup' | 'service' | 'unused'
+export type VersionChange = { leaf: Leaf; from: string; to: string; kind: Direction; missing?: true }
+export type VersionRow = VersionChange | { leaf: Leaf; from?: string; kind: 'skip'; reason: SkipReason }
+export interface VersionReview { token: string; rows: VersionRow[]; id?: string }
+export type Operation = 'install' | 'start' | 'stop' | 'align'
 export interface BatchStep {
   leaf: Leaf
+  version?: Omit<VersionChange, 'leaf'>
   state: Operation | 'pending' | 'done' | 'failed' | 'restart-required' | 'blocked'
 }
 export interface Batch {
@@ -80,11 +86,14 @@ export interface Batch {
 export interface Snapshot { items: Item[]; batches?: Batch[] }
 export type Failure = 'invalid' | 'stale' | 'confirmation' | 'failed' | 'restart-required' | 'unverified' | 'conflict' | 'read-only' | 'voiceRequired'
 export interface Result extends Snapshot {
+  review?: VersionReview
   error?: Failure
   undo?: Change[]
   installs?: string[]
 }
 export type Command = { action: 'preview' | 'apply'; changes: Change[]; installs?: string[]; stops?: Leaf[] }
+  | { action: 'versions'; id?: string }
+  | { action: 'align'; token: string }
   | { action: 'retry'; leaf: Leaf; installs?: string[] }
   | { action: 'cancel'; id: string }
   | { action: 'resume'; id: string; installs: string[]; stops: Leaf[] }

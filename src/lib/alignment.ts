@@ -1,9 +1,11 @@
+import type { BatchStep } from './requests.js'
+
 const NPM_REGISTRY = 'https://registry.npmjs.org/'
 const DEFAULT_LOOKUP_TIMEOUT_MS = 10_000
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 const NUMERIC_ID_RE = /^(?:0|[1-9]\d*)$/
-const COMPARATOR_RE = /^(>=|<=|>|<|=)?(.+)$/
+const COMPARATOR_RE = /^(>=|<=|>|<|=|\^|~)?(.+)$/
 
 export interface ParsedSemver {
   readonly major: number
@@ -25,8 +27,10 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 export function parseSemver(raw: string): ParsedSemver | undefined {
+  if (typeof raw !== 'string' || raw.length > 256) return undefined
   const match = SEMVER_RE.exec(raw.trim())
-  if (match === null) return undefined
+  if (match === null || match.slice(1, 4).some(n => !Number.isSafeInteger(Number(n)))
+    || match[4]?.split('.').some(id => /^0\d+$/.test(id) || (NUMERIC_ID_RE.test(id) && !Number.isSafeInteger(Number(id))))) return undefined
   const prerelease = match[4] === undefined
     ? []
     : match[4].split('.').map(part => (NUMERIC_ID_RE.test(part) ? Number(part) : part))
@@ -69,6 +73,18 @@ export function compareSemver(a: string, b: string): number {
   return compareParsed(left, right)
 }
 
+export function validVersion(value: unknown): value is string {
+  return typeof value === 'string' && value === value.trim() && !!parseSemver(value)
+}
+
+export function validChange(value: BatchStep['version']) {
+  return !!value && validVersion(value.from) && validVersion(value.to)
+    && (value.missing === undefined || value.missing === true)
+    && (value.kind === 'reinstall' ? value.missing === true && compareSemver(value.to, value.from) === 0
+      : value.kind === 'upgrade' ? compareSemver(value.to, value.from) > 0
+      : value.kind === 'downgrade' && compareSemver(value.to, value.from) < 0)
+}
+
 export function deriveDshTrainTag(dshVersion: string): string | undefined {
   const parsed = parseSemver(dshVersion)
   if (parsed === undefined) return undefined
@@ -78,7 +94,7 @@ export function deriveDshTrainTag(dshVersion: string): string | undefined {
 }
 
 /**
- * Evaluate simple `engines.dsh` ranges (`||` clauses of space-separated `>=`, `>`, `<=`, `<`, `=`, exact, or `*`).
+ * Evaluate `||` clauses of space-separated comparisons with full versions, including ^ and ~.
  * Prereleases participate in comparator checks, matching DSH's `evaluatePluginCompatibility`.
  */
 export function satisfiesDshRange(dshVersion: string, range: string): boolean {
@@ -105,6 +121,13 @@ export function satisfiesDshRange(dshVersion: string, range: string): boolean {
         break
       }
       const cmp = compareParsed(current, target)
+      if (op === '^' || op === '~') {
+        const sameMinor = current.minor === target.minor
+        const inside = current.major === target.major && (op === '~' ? sameMinor : target.major > 0
+          || (sameMinor && (target.minor > 0 || current.patch === target.patch)))
+        if (!inside || cmp < 0) { clauseMatched = false; break }
+        continue
+      }
       const ok = op === '>=' ? cmp >= 0
         : op === '>' ? cmp > 0
           : op === '<=' ? cmp <= 0
@@ -120,22 +143,30 @@ export function satisfiesDshRange(dshVersion: string, range: string): boolean {
   return false
 }
 
-function isUsableVersionEntry(versionKey: string, rawEntry: unknown, dshVersion: string): boolean {
-  if (parseSemver(versionKey) === undefined) return false
+function isUsableVersionEntry(versionKey: string, rawEntry: unknown, dshVersion: string, name?: string): boolean {
+  if (versionKey.trim() !== versionKey || parseSemver(versionKey) === undefined) return false
   const entry = asRecord(rawEntry)
   if (entry === undefined) return false
+  if (name && (entry.name !== name || entry.version !== versionKey || !asRecord(asRecord(entry.dsh)?.bundle))) return false
   if (entry.deprecated !== undefined && entry.deprecated !== '' && entry.deprecated !== false) return false
   if (Object.prototype.hasOwnProperty.call(entry, 'dsh') && entry.dsh !== undefined) {
     if (asRecord(asRecord(entry.dsh)?.bundle) === undefined) return false
   }
+  if (entry.engines !== undefined && !asRecord(entry.engines)) return false
   const enginesDsh = asRecord(entry.engines)?.dsh
   if (enginesDsh !== undefined) {
-    if (typeof enginesDsh !== 'string' || !satisfiesDshRange(dshVersion, enginesDsh)) return false
+    return typeof enginesDsh === 'string' && satisfiesDshRange(dshVersion, enginesDsh)
+  }
+  if (entry.peerDependencies !== undefined && !asRecord(entry.peerDependencies)) return false
+  for (const [peer, range] of Object.entries(asRecord(entry.peerDependencies) ?? {})) {
+    if (typeof range !== 'string') return false
+    if (/^@deepseek-ai\/dsh(?:-|$)/.test(peer) && !['workspace:^', 'workspace:~', 'workspace:*'].includes(range)
+      && !satisfiesDshRange(dshVersion, range)) return false
   }
   return true
 }
 
-export function resolveTargetVersion(packument: unknown, dshVersion: string): string | undefined {
+export function resolveTargetVersion(packument: unknown, dshVersion: string, name?: string): string | undefined {
   const parsedDsh = parseSemver(dshVersion)
   if (parsedDsh === undefined) return undefined
   const doc = asRecord(packument)
@@ -150,11 +181,11 @@ export function resolveTargetVersion(packument: unknown, dshVersion: string): st
   for (const tag of candidateTags) {
     const tagged = distTags?.[tag]
     if (typeof tagged === 'string' && Object.prototype.hasOwnProperty.call(versions, tagged)) {
-      if (isUsableVersionEntry(tagged, versions[tagged], dshVersion)) return tagged
+      if (isUsableVersionEntry(tagged, versions[tagged], dshVersion, name)) return tagged
     }
   }
 
-  // Priority 2: highest compatible active dist-tag head (`latest` or `dsh-*`) declaring a matching `engines.dsh`.
+  // Other active tags need a matching DSH engine or DSH peer constraint.
   // Never fall back to untagged superseded versions in `versions`, which may lack train upper bounds.
   const activeTagged = new Set<string>()
   for (const [tag, rawVersion] of Object.entries(distTags ?? {})) {
@@ -167,8 +198,8 @@ export function resolveTargetVersion(packument: unknown, dshVersion: string): st
   for (const versionKey of activeTagged) {
     const entry = asRecord(versions[versionKey])
     const enginesDsh = asRecord(entry?.engines)?.dsh
-    if (typeof enginesDsh !== 'string') continue
-    if (!isUsableVersionEntry(versionKey, entry, dshVersion)) continue
+    if (typeof enginesDsh !== 'string' && !Object.keys(asRecord(entry?.peerDependencies) ?? {}).some(peer => /^@deepseek-ai\/dsh(?:-|$)/.test(peer))) continue
+    if (!isUsableVersionEntry(versionKey, entry, dshVersion, name)) continue
     compatible.push(versionKey)
   }
   if (compatible.length === 0) return undefined
@@ -240,7 +271,7 @@ async function lookupTargetVersion(
       }
       const packument = await response.json()
       answeredCleanly = true
-      const resolved = resolveTargetVersion(packument, dshVersion)
+      const resolved = resolveTargetVersion(packument, dshVersion, packageName)
       if (resolved !== undefined) {
         return { status: 'found', version: resolved, registry }
       }

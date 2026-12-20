@@ -19,6 +19,8 @@ function fixture(t: TestContext, voiceReady = () => true) {
   const inventory = Object.fromEntries(Object.keys(catalog).map(key => [key, null])) as Record<Leaf, Inventory>
   const writes: string[] = []
   const driver: Driver = {
+    async resolve() { throw new Error('unexpected lookup') },
+    async replace() { throw new Error('unexpected replacement') },
     async read() { return structuredClone(inventory) },
     async install(leaf) { assert.equal(inventory[leaf], null); writes.push(`install ${leaf}`); inventory[leaf] = direct(false) },
     async select(leaf, enabled) { writes.push(`${enabled} ${leaf}`); inventory[leaf] = direct(enabled) },

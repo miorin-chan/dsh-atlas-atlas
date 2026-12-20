@@ -156,3 +156,65 @@ test('saved changes that were not applied surface the exact host outcome', async
     assert.deepEqual(calls, [['bundles'], ['plugins'], ['install', `/local/${name}`, { enabled: false }], ['select', name, true]])
   }
 })
+
+const registry = 'https://fixture.invalid/'
+const remote = { ...direct, source: `${name}@0.1.4`, update: 'registry' }
+
+test('an incompatible manifest is identifiable only by its own registry diagnostic and no live row', async () => {
+  const error = { code: 'incompatible-version', incompatible: [{ name, version: remote.version }] }
+  const skipped = { ...remote, error, rows: [] }
+  const { quick } = await fixture([skipped], []).driver.read()
+  assert.ok(quick && typeof quick === 'object' && quick.registry && quick.incompatible && quick.active)
+  assert.equal((await fixture([skipped], [active]).driver.read()).quick, 'unverified')
+  assert.equal((await fixture([{ ...skipped, version: '3.0.0' }], []).driver.read()).quick, 'unverified')
+})
+
+test('upgrades use the native registry operation, exact restoration and restart reporting', async () => {
+  const { manager } = fixture([remote], [active])
+  const driver = createDriver(manager, async () => ({ spec: `${name}@1.0.0`, registry }))
+  const { quick } = await driver.read()
+  assert.ok(quick && typeof quick === 'object')
+  const target = await driver.resolve('quick')
+  assert.deepEqual(target, { version: '1.0.0', registry })
+  const steps: string[] = []
+  manager.updateBundle = async (...args) => {
+    assert.deepEqual(args, [name, '1.0.0', { registry }])
+    return { result: { application: 'failed' }, restore: { application: 'restart-required' } }
+  }
+  await assert.rejects(driver.replace('quick', quick, target, (_, phase) => steps.push(phase)), /restart-required/)
+  assert.deepEqual(steps, ['remove', 'restore'])
+  await assert.rejects(driver.replace('quick', { ...quick, source: 'changed' }, target, assert.fail), /unverified/)
+})
+
+test('downgrades preserve selection and never remove on general refusal or overwrite a newcomer', async () => {
+  for (const outcome of ['startup', 'refused', 'applied', 'failed', 'foreign']) {
+    const bundles = [{ ...remote, enabled: false }]
+    const { driver, manager } = fixture(bundles, [])
+    const { quick } = await driver.read()
+    assert.ok(quick && typeof quick === 'object')
+    const writes: string[] = []
+    manager.installBundle = async (spec, options) => {
+      const version = spec.slice(name.length + 1)
+      assert.deepEqual(options, { enabled: false, expected: { name, version }, saveExact: true, registry })
+      writes.push(version)
+      if (writes.length === 1) {
+        if (outcome === 'startup') return { application: 'restart-required' }
+        return { application: 'failed', error: { code: outcome === 'refused' ? 'operation-error' : 'already-installed' } }
+      }
+      if (outcome === 'foreign') bundles.push({ ...remote, source: 'link:/other', enabled: false })
+      if (version === '0.1.3' && outcome !== 'applied') return { application: 'failed' }
+      return { application: 'applied' }
+    }
+    manager.removeBundle = async pkg => {
+      assert.equal(pkg, name)
+      writes.push('remove')
+      bundles.pop()
+      return { application: 'applied' }
+    }
+    const task = driver.replace('quick', quick, { version: '0.1.3', registry }, () => {})
+    if (outcome === 'applied') await task
+    else await assert.rejects(task, outcome === 'startup' ? /restart-required/ : /failed/)
+    assert.deepEqual(writes, ['startup', 'refused'].includes(outcome) ? ['0.1.3'] :
+      ['0.1.3', 'remove', '0.1.3', ...outcome === 'failed' ? ['0.1.4'] : []])
+  }
+})

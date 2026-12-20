@@ -21,7 +21,7 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   const calls: unknown[] = []
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     calls.push(url)
-    return Response.json({ 'dist-tags': { latest: '1.2.3' }, versions: { '1.2.3': { engines: { dsh: '>=0.3.0-rc.4' } } } })
+    return Response.json({ 'dist-tags': { latest: '1.2.3' }, versions: { '1.2.3': { name, version: '1.2.3', dsh: { bundle: {} }, engines: { dsh: '>=0.3.0-rc.4' } } } })
   })
   let route: { path: string; methods: string[]; fetch(request: Request): Promise<Response> }
   const scope = {

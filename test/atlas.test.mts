@@ -89,10 +89,23 @@ test('resolves target version via authoritative DSH dist-tag first, then compati
 test('pin a compatible leaf from the answering registry and reject incompatible releases', async () => {
   const name = '@miorin/dsh-acp-agents'
   const fetchImpl = async (url: string) => url.startsWith('https://first/') ? new Response(null, { status: 404 })
-    : Response.json({ 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': { engines: { dsh: '>=0.3.0-rc.4' } } } })
+    : Response.json({ 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': { name, version: '1.0.0', dsh: { bundle: {} }, engines: { dsh: '>=0.3.0-rc.4' } } } })
   const registries = ['https://first/', 'https://second/']
   assert.deepEqual(await resolveInstallSpec(name, '0.3.0-rc.4', registries, fetchImpl), {
     spec: `${name}@1.0.0`, registry: registries[1],
   })
   await assert.rejects(resolveInstallSpec(name, '0.2.2', registries, fetchImpl), /conflict/)
+})
+
+test('registry identities, active DSH peers and release heads constrain version changes', () => {
+  const name = '@miorin/dsh-workspace-switcher'
+  const resolve = (fields: object) => resolveTargetVersion({ 'dist-tags': { 'dsh-0.3.0': '1.0.0' }, versions: {
+    '1.0.0': { name, version: '1.0.0', dsh: { bundle: {} }, ...fields },
+  } }, '0.3.0-rc.4', name)
+  const peerDependencies = { '@deepseek-ai/dsh-api': '^0.3.0-rc.1', '@deepseek-ai/dsh': '~0.3.0-rc.4' }
+  assert.equal(resolve({ peerDependencies }), '1.0.0')
+  const wrong = { ...peerDependencies, '@deepseek-ai/dsh': '^0.2.0' }
+  for (const fields of [{ peerDependencies: wrong }, { name: 'other' }, { version: '2.0.0' }, { dsh: {} },
+    { deprecated: 'broken' }, { engines: { dsh: '>=0.3.0' } }]) assert.equal(resolve(fields), undefined)
+  assert.equal(resolve({ peerDependencies: wrong, engines: { dsh: '>=0.3.0-rc.1' } }), '1.0.0')
 })

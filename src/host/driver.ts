@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import type { BundleInfo, ChangeResult, PluginInfo } from '@deepseek-ai/dsh-plugin-manager'
 import type { Driver, Inventory } from '../lib/controller.js'
+import { compareSemver, validVersion } from '../lib/alignment.js'
 import { catalog, type Leaf } from '../lib/requests.js'
 
 const packageName = (leaf: Leaf) => `@miorin/${catalog[leaf]}`
@@ -25,6 +27,16 @@ function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): In
     return null
   }
   const [row] = bundle.rows
+  // DSH skips the patch of an incompatible dependency. Its exact diagnostic still
+  // identifies the installed manifest and selection, but no row is running.
+  const incompatible = bundle.error?.incompatible
+  if (bundle.error?.code === 'incompatible-version' && incompatible?.length === 1
+    && incompatible[0].name === name && incompatible[0].version === bundle.version && bundle.version
+    && bundle.availability === 'profile' && !bundle.readOnlyReason && !live.length && !bundle.rows.length
+    && bundle.update === 'registry' && bundle.source?.startsWith(`${name}@`)) {
+    return { source: identity(bundle.version, bundle.source), active: bundle.enabled, rowDisabled: false,
+      version: bundle.version, registry: true, incompatible: true }
+  }
   if (bundle.error || bundle.readOnlyReason || !bundle.source || !bundle.version || bundle.availability !== 'profile' ||
     bundle.rows.length !== 1 || row.rowId !== id || row.moduleName !== name) return 'unverified'
 
@@ -36,7 +48,8 @@ function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): In
 
   // A dependency spec can contain URL query credentials. Keep only its identity in the ledger.
   const source = identity(bundle.version, bundle.source)
-  return { source, active: bundle.enabled && plugin.enabled, rowDisabled: bundle.enabled && !plugin.enabled }
+  return { source, active: bundle.enabled && plugin.enabled, rowDisabled: bundle.enabled && !plugin.enabled,
+    version: bundle.version, registry: bundle.update === 'registry' && bundle.source.startsWith(`${name}@`) }
 }
 
 async function applied(operation: Promise<ChangeResult>): Promise<void> {
@@ -56,6 +69,63 @@ export function createDriver(
   }
   return {
     read,
+    async resolve(leaf) {
+      const name = packageName(leaf)
+      const target = await installTarget(name)
+      if (typeof target === 'string' || !target.spec.startsWith(`${name}@`)) throw new Error('unverified')
+      const version = target.spec.slice(name.length + 1)
+      if (!validVersion(version)) throw new Error('unverified')
+      return { version, registry: target.registry }
+    },
+    async replace(leaf, before, { version, registry }, prepared, missing) {
+      const name = packageName(leaf)
+      const from = before.version
+      if (!before.registry || before.rowDisabled || !validVersion(from) || !validVersion(version)
+        || !registry || !isDeepStrictEqual((await read())[leaf], missing ? null : before)) throw new Error('unverified')
+      const source = (v: string) => identity(v, `${name}@${v}`)
+      const install = (v: string) => manager.installBundle(`${name}@${v}`, {
+        registry, enabled: before.active, expected: { name, version: v }, saveExact: true,
+      })
+      if (missing) {
+        prepared(source(version), 'install')
+        return applied(install(version))
+      }
+      if (compareSemver(version, from) > 0) {
+        // DSH handles hot removal, exact installation and restoration as one update.
+        prepared(source(version), 'remove')
+        const { result, restore } = await manager.updateBundle(name, version, { registry })
+        if (restore) {
+          prepared(source(from), 'restore')
+          if (restore.application !== 'applied') throw new Error(restore.application)
+        }
+        if (result.application !== 'applied') throw new Error(result.application)
+        return
+      }
+      // updateBundle rejects downgrades. Startup-only profiles support an in-place
+      // exact install. With HMR the native manager refuses it before changing files.
+      prepared(source(version), 'install')
+      const direct = await install(version)
+      if (direct.application !== 'failed' || direct.error?.code !== 'already-installed') {
+        if (direct.application !== 'applied') throw new Error(direct.application)
+        return
+      }
+      if (!isDeepStrictEqual((await read())[leaf], before)) throw new Error('unverified')
+      prepared(source(version), 'remove')
+      await applied(manager.removeBundle(name))
+      if ((await read())[leaf] !== null) throw new Error('unverified')
+      prepared(source(version), 'install')
+      try {
+        await applied(install(version))
+      } catch (error) {
+        // Never replace another provider, or undo a selection awaiting a restart.
+        if (error instanceof Error && error.message === 'restart-required') throw error
+        if ((await read())[leaf] === null) {
+          prepared(source(from), 'restore')
+          await applied(install(from))
+        }
+        throw error
+      }
+    },
     async install(leaf, prepared) {
       const name = packageName(leaf)
       const target = await installTarget(name)
