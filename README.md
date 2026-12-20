@@ -4,15 +4,19 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-This guide covers the unpublished source.
-Three topics and two scenarios share 28 independent plugins.
+This guide covers the unpublished source. Nine topics and two scenarios share 54 independent plugins.
 Use a matching build of `@miorin/dsh-atlas-profile`.
 See the [isolated checks](docs/README.md#本地安装与开发检查) to try the pair in a disposable profile.
 
 ## Choose a topic
 
-Expand Session or List to pick individual members, or use a topic switch to start with its default selection.
+Expand any topic to pick individual members, or use its switch to start with its default selection.
+Workspace selects five members including the workspace switcher.
+Visual selects three and leaves the subtle sidebar optional.
 Session selects all 14 members. List selects nine and leaves Whale post off until you choose it.
+Voice selects dictation refinement.
+To use Qwen3-ASR, first enable Voice input under **Plugins → Installed**.
+Choose Qwen3-ASR in Voice and prepare a model in the plugin's settings.
 Review the missing packages before installing.
 Clear search and status filters to use the topic switches.
 
@@ -28,6 +32,8 @@ Open **Settings → Atlas** to combine a focused conversation layout with backgr
 Adjust individual choices, review the effects, then apply.
 Both scenarios and List share the session counter.
 List also requests the background jobs sidebar, and Session requests title history.
+Select the workspace switcher in Workspace and the subtle sidebar in Visual to keep both
+after leaving the focus scenario.
 Removing a scenario keeps a plugin running while another source requests it.
 Restoring your last change opens an editable draft.
 If another window changed the same request, reset the affected rows or discard the draft and select again.
@@ -40,4 +46,4 @@ Withdrawing the last request leaves the plugin installed.
 You control removal through DSH.
 
 Atlas leaves older aggregate bundles alone and reports conflicts when another provider occupies the same plugin row.
-The remaining topics and bulk version alignment are still pending.
+Bulk version alignment is still pending.
