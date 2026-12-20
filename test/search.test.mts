@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { topics } from '../lib/atlas.js'
 import { catalog, groups } from '../lib/requests.js'
 import { aliasesFor, combine, describeMatch, fields, matchParts, searchTerms, type TextRange } from '../lib/search-match.js'
 import { LABELS } from '../src/client/labels.ts'
@@ -21,8 +22,9 @@ function snippets(text: string, ranges: TextRange[]) {
 }
 
 test('every topic has a searchable title in all eight languages and distinct localized source names', () => {
-  const topics = ['session', 'list', 'runtime'] as const
+  assert.equal(topics.length, 9)
   for (const labels of Object.values(LABELS)) {
+    assert.equal(new Set(topics.map(topic => labels[topic])).size, topics.length)
     assert.equal(new Set(topics.map(topic => labels[`${topic}Name`])).size, topics.length)
     for (const id of topics) {
       const titles = Object.fromEntries(Object.entries(LABELS).map(([lang, text]) => [lang, text[id]]))

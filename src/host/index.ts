@@ -32,7 +32,8 @@ function reply(data: Result) {
 export function apply(ctx: Context): void {
   ctx.inject(['connection', 'pluginManager', 'profileContext'], scope => {
     const installTarget = async (name: string) => resolveInstall(name, scope)
-    const controller = createController(profileStore(scope.profileContext.dir), createDriver(scope.pluginManager, installTarget))
+    const controller = createController(profileStore(scope.profileContext.dir), createDriver(scope.pluginManager, installTarget),
+      () => !!scope.get('speechToText'))
     // Exact connection routes are owner-only. No path or registry is accepted from the browser.
     scope.effect(() => scope.connection.fetch.register({
       path: ROUTE, methods: ['GET', 'POST'], requestBody: 'buffered',

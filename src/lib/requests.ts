@@ -1,15 +1,23 @@
 import type { Topic } from './atlas.js'
 
 export const ROUTE = '/api/dsh-atlas-requests'
+const workspaceDefaults = ['quick', 'preview', 'badge', 'preset', 'afterArchive'] as const
 const listDefaults = ['views', 'drafts', 'workspaceLabel', 'watched', 'activity', 'approvals', 'questions', 'jobs', 'counts'] as const
+const continuityDefaults = ['atelier', 'notes'] as const
 export const groups = {
+  'topic:workspace': [...workspaceDefaults, 'iceberg'],
   'topic:session': ['nextActions', 'caesura', 'agentPreset', 'modelPresets', 'sounds', 'unread', 'history', 'rewind',
     'mention', 'archive', 'translate', 'queue', 'autoPin', 'distill'],
   'topic:list': [...listDefaults, 'whale'],
+  'topic:continuity': [...continuityDefaults, 'resonance'],
+  'topic:visual': ['skin', 'brand', 'aggressive', 'collapsed', 'swap', 'clock', 'hideAccount', 'quiet'],
+  'topic:plugin': ['panel', 'entry', 'tabOrder', 'pluginSearch', 'reload', 'audit'],
+  'topic:mobile': ['swipe', 'clearance', 'mobileFocus'],
   'topic:runtime': ['acp', 'byo'],
+  'topic:voice': ['qwen', 'dictation'],
   'scenario:focus': ['collapsed', 'quick', 'history', 'counts'],
   'scenario:background': ['jobs', 'counts'],
-} as const satisfies Partial<Record<`topic:${Topic}` | `scenario:${string}`, readonly Leaf[]>>
+} as const satisfies Record<`topic:${Topic}` | `scenario:${string}`, readonly Leaf[]>
 export const catalog = {
   acp: 'dsh-acp-agents', byo: 'dsh-byo-service-hosts', collapsed: 'dsh-subtle-sidebar',
   quick: 'dsh-workspace-switcher', history: 'dsh-session-title-history', counts: 'dsh-collapsed-sidebar-status',
@@ -22,12 +30,24 @@ export const catalog = {
   rewind: 'dsh-session-rewind', mention: 'dsh-session-mention', archive: 'dsh-archived-session-viewer',
   translate: 'dsh-message-translate', queue: 'dsh-composer-queue-indicator', autoPin: 'dsh-auto-pin-session',
   distill: 'dsh-session-distill',
+  preview: 'dsh-preview-file-navigation', badge: 'dsh-workspace-title-badge', preset: 'dsh-workspace-default-preset',
+  afterArchive: 'dsh-workspace-after-archive', iceberg: 'dsh-iceberg',
+  atelier: 'dsh-repo-atelier', notes: 'dsh-sideby-note', resonance: 'dsh-resonance',
+  skin: 'dsh-claudelike-ui', brand: 'dsh-sidebar-brand', aggressive: 'dsh-aggressive-sidebar',
+  swap: 'dsh-sidebar-shortcut-swap', clock: 'dsh-peak-clock', hideAccount: 'dsh-hide-signed-in-card',
+  quiet: 'dsh-quiet-context-menu', panel: 'dsh-plugin-panel-toggle', entry: 'dsh-plugin-entry',
+  tabOrder: 'dsh-plugin-tab-order', pluginSearch: 'dsh-plugin-search', reload: 'dsh-local-plugin-reload',
+  audit: 'dsh-plugin-security-audit', swipe: 'dsh-swipe-back', clearance: 'dsh-ios-top-clearance',
+  mobileFocus: 'dsh-mobile-composer-focus', qwen: 'dsh-qwen3-asr', dictation: 'dsh-dictation-refine',
 } as const
 export type Leaf = keyof typeof catalog
 export type Owner = 'user' | keyof typeof groups
 export type TopicOwner = Extract<Owner, `topic:${Topic}`>
-export const defaults: Record<TopicOwner, readonly Leaf[]> = {
-  'topic:session': groups['topic:session'], 'topic:list': listDefaults, 'topic:runtime': [],
+export const defaults: { [T in TopicOwner]: readonly (typeof groups)[T][number][] } = {
+  'topic:workspace': workspaceDefaults, 'topic:session': groups['topic:session'], 'topic:list': listDefaults,
+  'topic:continuity': continuityDefaults, 'topic:visual': ['aggressive', 'clock', 'quiet'],
+  'topic:plugin': groups['topic:plugin'], 'topic:mobile': groups['topic:mobile'],
+  'topic:runtime': [], 'topic:voice': ['dictation'],
 }
 export function isTopic(owner: unknown): owner is TopicOwner {
   return typeof owner === 'string' && Object.hasOwn(defaults, owner)
@@ -42,11 +62,12 @@ export interface Item {
   requests: Partial<Record<Owner, 'run' | 'keep'>>
   revisions: Partial<Record<Owner, number>>
   paused?: boolean
+  needsVoiceInput?: true
   actual: Actual
   status: Status
 }
 export interface Snapshot { items: Item[] }
-export type Failure = 'invalid' | 'stale' | 'confirmation' | 'failed' | 'restart-required' | 'unverified' | 'conflict' | 'read-only'
+export type Failure = 'invalid' | 'stale' | 'confirmation' | 'failed' | 'restart-required' | 'unverified' | 'conflict' | 'read-only' | 'voiceRequired'
 export interface Result extends Snapshot {
   error?: Failure
   undo?: Change[]
@@ -60,10 +81,11 @@ export function topicSelection(items: readonly Item[], owner: TopicOwner): { che
   const members = groups[owner].map(leaf => items.find(item => item.leaf === leaf))
   const checked = members.some(item => item?.requests[owner] === 'run')
   const resuming = members.some(item => item?.paused)
+  const initial: readonly Leaf[] = defaults[owner]
   const changes: Change[] = []
   for (const item of members) {
     if (!item) return { checked, changes: [] }
-    const selected = checked ? item.requests[owner] === 'run' : resuming ? item.paused : defaults[owner].includes(item.leaf)
+    const selected = checked ? item.requests[owner] === 'run' : resuming ? item.paused : initial.includes(item.leaf)
     if (selected) changes.push({ leaf: item.leaf, owner, revision: item.revisions[owner] ?? 0,
       demand: checked ? 'release' : 'run', ...(checked && { paused: true }) })
   }

@@ -618,5 +618,577 @@ export const MEMBER_CATALOG: Record<Leaf, Record<'title' | 'description', Record
       "pt": "Destila uma conversa até qualquer turno concluído em um novo chat estruturado no mesmo espaço de trabalho em três níveis de detalhe.",
       "ru": "Извлекает диалог до любого завершённого хода в новый структурированный чат той же рабочей области с тремя уровнями подробности."
     }
+  },
+  "preview": {
+    "title": {
+      "en": "Workspace files",
+      "zh": "工作区文件",
+      "ja": "ワークスペースのファイル",
+      "de": "Arbeitsbereichsdateien",
+      "es": "Archivos del espacio de trabajo",
+      "fr": "Fichiers de l’espace de travail",
+      "pt": "Arquivos do espaço de trabalho",
+      "ru": "Файлы рабочей области"
+    },
+    "description": {
+      "en": "Select the workspace name below the session list in the left sidebar to browse or search the current session’s working directory. Select a file to open it in the built-in preview. Requires DeepSeek Harness 0.2.2-rc.5.",
+      "zh": "点击左侧边栏中会话列表下方的工作区名称，即可浏览或搜索当前会话的工作目录。选择文件即可打开内置预览。需要 DeepSeek Harness 0.2.2-rc.5。",
+      "ja": "左サイドバーのセッション一覧の下にあるワークスペース名を選ぶと、現在のセッションの作業ディレクトリを閲覧・検索できます。ファイルを選ぶと、組み込みのプレビューで開きます。DeepSeek Harness 0.2.2-rc.5 が必要です。",
+      "de": "Wählen Sie den Arbeitsbereichsnamen unter der Sitzungsliste in der linken Seitenleiste, um das Arbeitsverzeichnis der aktuellen Sitzung zu durchsuchen. Wählen Sie eine Datei aus, um sie in der integrierten Vorschau zu öffnen. Erfordert DeepSeek Harness 0.2.2-rc.5.",
+      "es": "Selecciona el nombre del espacio de trabajo debajo de la lista de sesiones en la barra lateral izquierda para explorar el directorio de trabajo de la sesión actual o buscar en él. Selecciona un archivo para abrirlo en la vista previa integrada. Requiere DeepSeek Harness 0.2.2-rc.5.",
+      "fr": "Sélectionnez le nom de l’espace de travail sous la liste des sessions dans la barre latérale gauche pour parcourir le répertoire de travail de la session en cours ou y effectuer une recherche. Sélectionnez un fichier pour l’ouvrir dans l’aperçu intégré. Nécessite DeepSeek Harness 0.2.2-rc.5.",
+      "pt": "Selecione o nome do espaço de trabalho abaixo da lista de sessões na barra lateral esquerda para explorar ou pesquisar no diretório de trabalho da sessão atual. Selecione um arquivo para abri-lo na prévia integrada. Requer o DeepSeek Harness 0.2.2-rc.5.",
+      "ru": "Выберите название рабочей области под списком сеансов на левой боковой панели, чтобы просматривать рабочий каталог текущего сеанса и искать в нём файлы. Выберите файл, чтобы открыть его во встроенном предпросмотре. Требуется DeepSeek Harness 0.2.2-rc.5."
+    }
+  },
+  "badge": {
+    "title": {
+      "en": "Workspace Title Badge",
+      "zh": "工作区标题标签",
+      "ja": "セッションヘッダーにワークスペース名",
+      "de": "Arbeitsbereichsname im Sitzungskopf",
+      "es": "Nombre del espacio de trabajo en la cabecera de la sesión",
+      "fr": "Nom de l'espace de travail dans l'en-tête de session",
+      "pt": "Nome do espaço de trabalho no cabeçalho da sessão",
+      "ru": "Имя рабочей области в заголовке сеанса"
+    },
+    "description": {
+      "en": "Show the session's workspace beside its title.",
+      "zh": "在会话标题旁显示所属工作区。",
+      "ja": "サイドバーがセッションを 1 つのリストで表示しているとき、開いているセッションのタイトルの横にワークスペース名を表示します。名前の横の省略記号、または名前の右クリックから、サイドバーのワークスペース操作メニューを開けます。ワークスペースの削除は含みません。ワークスペース別の表示では既に名前が出るため表示しません。名前の変更には追従し、どのワークスペースにも属さないセッションでは表示しません。",
+      "de": "Zeigt den Arbeitsbereichsnamen der geöffneten Sitzung neben ihrem Titel, solange die Seitenleiste die Sitzungen in einer einzigen Liste zeigt. Ein Auslassungszeichen neben dem Namen oder ein Rechtsklick darauf öffnet das Aktionsmenü des Arbeitsbereichs aus der Seitenleiste, ohne den Arbeitsbereich zu löschen. Gruppierte Ansichten nennen den Arbeitsbereich bereits, dort bleibt die Beschriftung aus. Der Name folgt einer Umbenennung; Sitzungen ohne Arbeitsbereich zeigen keinen.",
+      "es": "Muestra el nombre del espacio de trabajo de la sesión abierta junto a su título mientras la barra lateral lista las sesiones en una sola lista. Un botón de puntos suspensivos junto al nombre, o un clic derecho sobre él, abre el menú de acciones del espacio de trabajo de la barra lateral, sin borrar el espacio de trabajo. Las vistas agrupadas ya nombran cada espacio de trabajo, así que allí la etiqueta no aparece. La etiqueta sigue a un cambio de nombre; una sesión sin espacio de trabajo no muestra ninguna.",
+      "fr": "Affiche le nom de l'espace de travail de la session ouverte à côté de son titre tant que la barre latérale liste les sessions en une seule liste. Un bouton à points de suspension à côté du nom, ou un clic droit sur celui-ci, ouvre le menu d'actions de l'espace de travail de la barre latérale, sans supprimer l'espace de travail. Les vues groupées nomment déjà chaque espace de travail, la mention y reste donc masquée. Le nom suit un renommage ; une session hors espace de travail n'en affiche aucun.",
+      "pt": "Mostra o nome do espaço de trabalho da sessão aberta ao lado do título enquanto a barra lateral lista as sessões em uma única lista. Um botão de reticências ao lado do nome, ou um clique com o botão direito sobre ele, abre o menu de ações do espaço de trabalho da barra lateral, sem excluir o espaço de trabalho. As visualizações agrupadas já nomeiam cada espaço de trabalho, então o rótulo fica oculto nelas. O nome acompanha renomeações; uma sessão sem espaço de trabalho não mostra nenhum.",
+      "ru": "Показывает имя рабочей области открытого сеанса рядом с его заголовком, пока боковая панель выводит сеансы одним списком. Кнопка с многоточием рядом с именем или щелчок правой кнопкой по имени открывает меню действий рабочей области из боковой панели без удаления рабочей области. В сгруппированных представлениях имена уже видны, поэтому подпись там скрыта. Имя обновляется при переименовании; сеанс вне рабочей области ничего не показывает."
+    }
+  },
+  "preset": {
+    "title": {
+      "en": "Workspace Default Preset",
+      "zh": "工作区默认预设",
+      "ja": "ワークスペースの Agent 既定値",
+      "de": "Arbeitsbereich-Agent-Standards",
+      "es": "Valores predeterminados de agente por espacio de trabajo",
+      "fr": "Valeurs par défaut d’agent par espace de travail",
+      "pt": "Padrões de agente por espaço de trabalho",
+      "ru": "Пресеты агента для рабочих пространств"
+    },
+    "description": {
+      "en": "Keep a default agent preset for each workspace.",
+      "zh": "为每个工作区记住默认智能体预设。",
+      "ja": "ワークスペースごとに既定の Agent プリセットを .dsh/agent-preset.json に保存し、そのワークスペースの新しいセッションで使います。ワークスペースのメニューから変更できます。",
+      "de": "Speichert pro Arbeitsbereich ein Standard-Agent-Preset in .dsh/agent-preset.json und verwendet es für neue Sitzungen. Das Menü des Arbeitsbereichs ändert es.",
+      "es": "Guarda un preset de agente predeterminado por espacio de trabajo en .dsh/agent-preset.json y lo usa para las sesiones nuevas. El menú del espacio de trabajo lo cambia.",
+      "fr": "Enregistre un preset d’agent par défaut pour chaque espace de travail dans .dsh/agent-preset.json et l’utilise pour ses nouvelles sessions. Le menu de l’espace de travail le modifie.",
+      "pt": "Guarda um preset de agente padrão por espaço de trabalho em .dsh/agent-preset.json e o usa nas novas sessões. O menu do espaço de trabalho altera.",
+      "ru": "Хранит пресет агента по умолчанию для каждого рабочего пространства в .dsh/agent-preset.json и использует его в новых сеансах. Меню рабочего пространства меняет его."
+    }
+  },
+  "afterArchive": {
+    "title": {
+      "en": "Stay in workspace after archiving",
+      "zh": "归档后留在工作区",
+      "ja": "アーカイブ後もワークスペースを維持",
+      "de": "Nach dem Archivieren im Arbeitsbereich bleiben",
+      "es": "Seguir en el espacio de trabajo al archivar",
+      "fr": "Rester dans l’espace de travail après archivage",
+      "pt": "Permanecer no espaço de trabalho ao arquivar",
+      "ru": "Оставаться в рабочей области после архивации"
+    },
+    "description": {
+      "en": "Archiving the current session in this window opens a new conversation in the same workspace, reusing its new session draft.",
+      "zh": "在本窗口归档当前会话后，自动打开原工作区的新对话，沿用该工作区的新会话草稿。",
+      "ja": "このウィンドウで現在のセッションをアーカイブすると、同じワークスペースで新しい会話を開き、新規セッションの下書きを引き継ぎます。",
+      "de": "Wenn du die aktuelle Sitzung in diesem Fenster archivierst, öffnet sich im selben Arbeitsbereich eine neue Sitzung mit dem dort gespeicherten Entwurf.",
+      "es": "Al archivar la sesión actual en esta ventana, se abre una conversación en el mismo espacio de trabajo con el borrador de la nueva sesión.",
+      "fr": "Archiver la session en cours dans cette fenêtre ouvre une nouvelle conversation dans le même espace de travail et reprend le brouillon de la nouvelle session.",
+      "pt": "Ao arquivar a sessão atual nesta janela, uma conversa é aberta no mesmo espaço de trabalho com o rascunho da nova sessão.",
+      "ru": "При архивации текущего сеанса в этом окне откроется новый диалог в той же рабочей области с сохранённым черновиком нового сеанса."
+    }
+  },
+  "iceberg": {
+    "title": {
+      "en": "Tip of the iceberg",
+      "zh": "冰山一角",
+      "ja": "氷山の一角",
+      "de": "Spitze des Eisbergs",
+      "es": "La punta del iceberg",
+      "fr": "La partie émergée",
+      "pt": "Ponta do iceberg",
+      "ru": "Верхушка айсберга"
+    },
+    "description": {
+      "en": "Shows project line counts and language mix in a native-style file tree with switchable sort orders and instant filtering.",
+      "zh": "在右侧栏以同构文件树展示项目代码行数与语言构成，支持混排、目录优先和按名称排序及即时文件筛选。",
+      "ja": "右サイドバーでコード行数と言語構成をファイルツリー表示し、並び替えと即時絞り込みに対応します。",
+      "de": "Zeigt Codezeilen und Sprachverteilung im Dateibaum der rechten Seitenleiste mit umschaltbarer Sortierung und Filterung.",
+      "es": "Muestra líneas de código e idiomas en un árbol de archivos lateral con orden cambiable y filtrado instantáneo.",
+      "fr": "Affiche les lignes de code et les langages dans une arborescence latérale avec tri configurable et filtrage instantané.",
+      "pt": "Mostra linhas de código e linguagens em uma árvore lateral com ordenação alternável e filtragem instantânea.",
+      "ru": "Показывает объём кода и языки в дереве файлов боковой панели с переключением сортировки и мгновенным фильтром."
+    }
+  },
+  "atelier": {
+    "title": {
+      "en": "Repo Atelier",
+      "zh": "版本工作台",
+      "ja": "Repo Atelier",
+      "de": "Repo Atelier",
+      "es": "Repo Atelier",
+      "fr": "Repo Atelier",
+      "pt": "Repo Atelier",
+      "ru": "Repo Atelier"
+    },
+    "description": {
+      "en": "Adds a version control tab to the right Sidebar for Git and Jujutsu repositories: working changes with file diffs, plus commit history with a lane graph and commit details. Browsing is read-only apart from Sync, branch and tag actions, and commit actions: branch and tag menus check out, rename, delete, merge, rebase, push, delete, or push refs; the commit menu creates tags and branches, checks out, cherry-picks, reverts, drops, merges, rebases, and resets at a commit. A remote-branch badge creates a tracking local branch, deletes the branch on its remote, merges it, or pulls it into the current branch. Conflicting writes are aborted; reset Hard discards index and working changes only after that mode is chosen. It never stages, force-pushes, edits conflicts, or creates a remote branch. Jujutsu may snapshot the working copy while reading.",
+      "zh": "在右侧栏加一个版本工作台页签，支持 Git 与 Jujutsu 仓库：工作改动及文件 diff，提交历史与 lane 图、提交详情。浏览只读，写入来自同步、分支/标签操作与提交操作：分支与标签菜单可检出、重命名、删除、合并、变基、推送、删除或推送引用；提交菜单可创建标签与分支、检出提交、拣选、还原、丢弃、合并、变基与重置。远程分支徽标可创建跟踪本地分支、删除远程分支、合并或拉取到当前分支。冲突的写操作会自动中止；只有选择 Hard 重置时才会丢弃索引与工作区改动。不会暂存、强制推送、编辑冲突或创建远程分支。Jujutsu 读取时可能快照工作副本。",
+      "ja": "右サイドバーに Git と Jujutsu リポジトリ向けのバージョン管理タブを追加します。作業中の変更とファイル差分、コミット履歴の lane グラフとコミット詳細を表示します。閲覧は読み取り専用で、書き込みは同期、ブランチ/タグ操作、コミット操作です。ブランチとタグのメニューは参照のチェックアウト、名前変更、削除、マージ、リベース、プッシュ、削除、プッシュを行い、コミットメニューはタグとブランチの作成、チェックアウト、チェリーピック、リバート、ドロップ、マージ、リベース、リセットを行います。リモートブランチのバッジから、追跡するローカルブランチの作成、リモートブランチの削除、現在のブランチへのマージやプルができます。競合した書き込みは中止され、Hard リセットはそのモードを選んだときだけインデックスと作業ツリーの変更を破棄します。ステージ、強制プッシュ、競合編集、リモートブランチ作成は行いません。Jujutsu は読み取り時に作業コピーをスナップショットする場合があります。",
+      "de": "Fügt der rechten Seitenleiste einen Tab zur Versionsverwaltung für Git- und Jujutsu-Repositories hinzu: laufende Änderungen mit Datei-Diffs sowie Commit-Verlauf mit Lane-Graph und Commit-Details. Das Durchsehen ist schreibgeschützt bis auf Sync, Branch- und Tag-Aktionen sowie Commit-Aktionen: Branch- und Tag-Menüs checken aus, benennen um, löschen, mergen, rebasen, pushen, löschen oder pushen Refs; das Commit-Menü erstellt Tags und Branches, checkt aus, pickt, revertiert, verwirft, mergt, rebased oder setzt auf einen Commit zurück. Ein Remote-Branch-Badge erstellt einen trackingenden lokalen Branch, löscht den Branch auf dem Remote, mergt ihn oder pullt ihn in den aktuellen Branch. Kollidierende Schreibvorgänge werden abgebrochen; ein Hard-Reset verwirft Index- und Arbeitsbaumänderungen erst nach dieser Auswahl. Es wird nicht bereitgestellt, force-gepusht, Konflikte editiert oder ein Remote-Branch erstellt. Jujutsu kann beim Lesen die Arbeitskopie als Snapshot sichern.",
+      "es": "Añade una pestaña de control de versiones a la barra lateral derecha para repositorios Git y Jujutsu: cambios en curso con sus diferencias de archivo, historial de commits con un gráfico de carriles y detalle de cada commit. Explorar es de solo lectura salvo Sincronizar, las acciones de rama o etiqueta y las acciones de commit: los menús de rama y etiqueta cambian, renombran, eliminan, fusionan, rebasan, publican, eliminan o publican referencias; el menú de commit crea etiquetas y ramas, cambia, aplica, revierte, descarta, fusiona, rebasa o restablece en un commit. Una rama remota permite crear una rama local que la sigue, eliminarla en su remoto, fusionarla o traerla a la rama actual. Las escrituras con conflicto se cancelan; el restablecimiento Hard solo descarta cambios del índice y del árbol de trabajo tras elegir ese modo. No indexa, fuerza el push, edita conflictos ni crea ramas remotas. Jujutsu puede capturar la copia de trabajo al leer.",
+      "fr": "Ajoute un onglet de gestion de versions à la barre latérale droite pour les dépôts Git et Jujutsu : modifications en cours avec leurs diffs, historique des commits avec un graphe de voies et détail d’un commit. La consultation est en lecture seule hormis la synchronisation, les actions de branche ou d’étiquette et les actions de commit : les menus de branche et d’étiquette extraient, renomment, suppriment, fusionnent, rebasent, poussent, suppriment ou poussent des références ; le menu de commit crée des étiquettes et des branches, extrait, applique, annule, abandonne, fusionne, rebase ou réinitialise sur un commit. Une branche distante permet de créer une branche locale qui la suit, de la supprimer sur son dépôt distant, de la fusionner ou de la récupérer dans la branche actuelle. Une écriture en conflit est annulée ; la réinitialisation Hard n’abandonne les modifications de l’index et de la copie de travail qu’après ce choix. Elle n’indexe, ne force le push, n’édite de conflit et ne crée de branche distante. Jujutsu peut enregistrer la copie de travail lors de la lecture.",
+      "pt": "Adiciona uma aba de controle de versão à barra lateral direita para repositórios Git e Jujutsu: alterações em andamento com diffs, histórico de commits com gráfico de faixas e detalhes do commit. Navegar é somente leitura exceto Sincronizar, ações de branch ou tag e ações de commit: os menus de branch e tag fazem checkout, renomeiam, excluem, mesclam, rebaseiam, enviam, excluem ou enviam referências; o menu de commit cria tags e branches, faz checkout, aplica, reverte, descarta, mescla, rebaseia ou redefine em um commit. Um branch remoto permite criar um branch local que o rastreia, excluí-lo no remoto, mesclá-lo ou trazê-lo para o branch atual. Escritas com conflito são canceladas; a redefinição Hard só descarta alterações do índice e da árvore de trabalho após escolher esse modo. Não prepara, não faz push forçado, não edita conflitos nem cria branch remoto. Jujutsu pode capturar a cópia de trabalho durante a leitura.",
+      "ru": "Добавляет вкладку контроля версий на правую боковую панель для репозиториев Git и Jujutsu: текущие изменения с диффами файлов, историю коммитов с графом веток и подробностями коммита. Просмотр только для чтения, кроме синхронизации, действий с ветками и тегами и действий с коммитами: меню веток и тегов переключает, переименовывает, удаляет, сливает, перебазирует, отправляет, удаляет или отправляет ссылки; меню коммитов создаёт теги и ветки, переключается, применяет, отменяет, удаляет, сливает, перебазирует или сбрасывает на коммит. Удалённая ветка позволяет создать отслеживающую локальную ветку, удалить её на удалённом репозитории, слить или получить в текущую ветку. Конфликтующие операции отменяются; Hard-сброс отбрасывает изменения индекса и рабочей копии только после выбора этого режима. Ничего не индексируется, не пушится принудительно, конфликты не редактируются, удалённая ветка не создаётся. Jujutsu может делать снимок рабочей копии при чтении."
+    }
+  },
+  "notes": {
+    "title": {
+      "en": "Sideby Note",
+      "zh": "边记部",
+      "ja": "Sideby Note",
+      "de": "Sideby Note",
+      "es": "Sideby Note",
+      "fr": "Sideby Note",
+      "pt": "Sideby Note",
+      "ru": "Sideby Note"
+    },
+    "description": {
+      "en": "Jot down ideas while the agent works. Save notes by workspace and view them all in one place.",
+      "zh": "趁 agent 工作时随手记。便笺按工作区保存，也可在全局查看。",
+      "ja": "エージェントが作業している間にアイデアをメモ。ワークスペースごとに保存し、まとめて確認できます。",
+      "de": "Ideen notieren, während der Agent arbeitet. Notizen nach Arbeitsbereich speichern und alle gemeinsam ansehen.",
+      "es": "Anota ideas mientras trabaja el agente. Guarda notas por espacio de trabajo y consúltalas todas en un solo lugar.",
+      "fr": "Notez vos idées pendant que l’agent travaille. Enregistrez vos notes par espace de travail et retrouvez-les toutes au même endroit.",
+      "pt": "Anote ideias enquanto o agente trabalha. Salve notas por espaço de trabalho e veja todas em um só lugar.",
+      "ru": "Записывайте идеи, пока агент работает. Сохраняйте заметки по рабочим областям и просматривайте их все вместе."
+    }
+  },
+  "resonance": {
+    "title": {
+      "en": "Resonance mode",
+      "zh": "共鸣模式",
+      "ja": "共鳴モード",
+      "de": "Resonanzmodus",
+      "es": "Modo Resonancia",
+      "fr": "Mode Résonance",
+      "pt": "Modo Ressonância",
+      "ru": "Режим резонанса"
+    },
+    "description": {
+      "en": "Read papers and ask the model to respond to selected annotations.",
+      "zh": "共同阅读论文，选中批注后呼唤模型回应。",
+      "ja": "論文を読み、選んだ注釈への応答をモデルに求めます。",
+      "de": "Fachartikel lesen und das Modell um Antworten auf ausgewählte Anmerkungen bitten.",
+      "es": "Lee artículos y pide al modelo que responda a las anotaciones seleccionadas.",
+      "fr": "Lisez des articles et demandez au modèle de répondre aux annotations sélectionnées.",
+      "pt": "Leia artigos e peça ao modelo que responda às anotações selecionadas.",
+      "ru": "Читайте статьи и просите модель ответить на выбранные аннотации."
+    }
+  },
+  "skin": {
+    "title": {
+      "en": "Claude-like UI skin",
+      "zh": "Claude 风格 UI 皮肤",
+      "ja": "Claude-like UI skin",
+      "de": "Claude-like UI skin",
+      "es": "Claude-like UI skin",
+      "fr": "Claude-like UI skin",
+      "pt": "Claude-like UI skin",
+      "ru": "Claude-like UI skin"
+    },
+    "description": {
+      "en": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme.",
+      "zh": "为 DSH 提供暖米白纸面、珊瑚橙强调色和 Claude 风格字体的轻量视觉皮肤。不修改布局；禁用插件即可恢复原样。",
+      "ja": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme.",
+      "de": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme.",
+      "es": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme.",
+      "fr": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme.",
+      "pt": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme.",
+      "ru": "A warm claude.ai-inspired palette, typography, and lightly restyled chat surfaces for DSH. Non-destructive: disabling the plugin restores the original theme."
+    }
+  },
+  "brand": {
+    "title": {
+      "en": "Sidebar brand",
+      "zh": "侧栏品牌",
+      "ja": "サイドバーのブランド",
+      "de": "Seitenleistenmarke",
+      "es": "Marca de la barra lateral",
+      "fr": "Marque de la barre latérale",
+      "pt": "Marca da barra lateral",
+      "ru": "Бренд боковой панели"
+    },
+    "description": {
+      "en": "Replaces or hides the sidebar brand while preserving the sidebar toggle.",
+      "zh": "用图片替换侧栏品牌，或将其隐藏，同时保留侧栏开关。",
+      "ja": "サイドバーの開閉ボタンを残したまま、ブランドを置き換えるか非表示にします。",
+      "de": "Ersetzt oder verbirgt die Marke und behält den Schalter der Seitenleiste bei.",
+      "es": "Sustituye u oculta la marca sin quitar el control de la barra lateral.",
+      "fr": "Remplace ou masque la marque sans supprimer le bouton de la barre latérale.",
+      "pt": "Substitui ou oculta a marca sem remover o botão da barra lateral.",
+      "ru": "Заменяет или скрывает бренд, сохраняя кнопку боковой панели."
+    }
+  },
+  "aggressive": {
+    "title": {
+      "en": "Aggressive sidebar",
+      "zh": "激进侧边栏",
+      "ja": "アグレッシブサイドバー",
+      "de": "Aggressive Seitenleiste",
+      "es": "Barra lateral agresiva",
+      "fr": "Barre latérale agressive",
+      "pt": "Barra lateral agressiva",
+      "ru": "Агрессивная боковая панель"
+    },
+    "description": {
+      "en": "In wide windows, the right sidebar opens up to the left sidebar by default. You can switch to fullscreen in the plugin details.",
+      "zh": "窗口较宽时，右侧栏默认展开到左边栏的右缘。可在插件详情里切换为全屏。",
+      "ja": "幅の広いウィンドウでは、右サイドバーが既定で左サイドバーまで広がります。プラグインの詳細から全画面表示に切り替えられます。",
+      "de": "In breiten Fenstern reicht die rechte Seitenleiste standardmäßig bis zur linken Seitenleiste. In den Plugin-Details kannst du auf Vollbild umschalten.",
+      "es": "En ventanas amplias, la barra lateral derecha se extiende por defecto hasta la barra izquierda. Puedes cambiar a pantalla completa en los detalles del complemento.",
+      "fr": "Dans une fenêtre large, la barre latérale droite s’étend par défaut jusqu’à la barre de gauche. Le mode plein écran est disponible dans les détails de l’extension.",
+      "pt": "Em janelas largas, a barra lateral direita se expande até a barra esquerda por padrão. Você pode mudar para tela cheia nos detalhes do plugin.",
+      "ru": "В широком окне правая боковая панель по умолчанию раскрывается до левой панели. В сведениях о плагине доступен полноэкранный режим."
+    }
+  },
+  "swap": {
+    "title": {
+      "en": "Flipped sidebars",
+      "zh": "倒反天罡",
+      "ja": "あべこべサイドバー",
+      "de": "Verkehrte Seitenleisten",
+      "es": "Barras invertidas",
+      "fr": "Barres inversées",
+      "pt": "Barras trocadas",
+      "ru": "Шиворот-навыворот"
+    },
+    "description": {
+      "en": "Swaps the default left and right sidebar shortcuts when both still use their defaults. The swap is saved in Keyboard shortcuts.",
+      "zh": "左右侧栏均使用默认快捷键时，自动交换二者的键位。交换结果保存在「键盘快捷键」中。",
+      "ja": "左右のサイドバーがどちらも既定のショートカットのままの場合、2つのキー割り当てを入れ替えます。変更はキーボードショートカットに保存されます。",
+      "de": "Vertauscht die Standardtastenkürzel der linken und rechten Seitenleiste, wenn beide noch die Standardbelegung nutzen. Die Änderung wird in den Tastenkürzeln gespeichert.",
+      "es": "Intercambia los atajos predeterminados de las barras laterales izquierda y derecha cuando ambas conservan sus valores de fábrica. El cambio se guarda en los atajos de teclado.",
+      "fr": "Inverse les raccourcis par défaut des barres latérales gauche et droite lorsqu’elles utilisent encore leurs réglages d’origine. Le changement est enregistré dans les raccourcis clavier.",
+      "pt": "Troca os atalhos padrão das barras laterais esquerda e direita quando ambas ainda usam os padrões. A alteração é salva nos atalhos de teclado.",
+      "ru": "Меняет местами стандартные сочетания клавиш левой и правой боковых панелей, если обе ещё используют значения по умолчанию. Изменение сохраняется в настройках сочетаний клавиш."
+    }
+  },
+  "clock": {
+    "title": {
+      "en": "Peak clock",
+      "zh": "峰谷时钟",
+      "ja": "ピーク時間帯時計",
+      "de": "Tarifzeit-Uhr",
+      "es": "Reloj de tarifas",
+      "fr": "Horloge tarifaire",
+      "pt": "Relógio tarifário",
+      "ru": "Часы тарифных периодов"
+    },
+    "description": {
+      "en": "Shows DeepSeek peak, off-peak, and holiday hours above the sidebar account row as a 12-hour timeline or a compact text countdown.",
+      "zh": "在侧栏账号上方显示 DeepSeek 的峰时、谷时与节假日，默认以 12 小时时间线呈现，也可切换为文字倒计时。",
+      "ja": "サイドバーのアカウント欄の上に DeepSeek のピーク・オフピーク・祝日を表示します。既定は12時間タイムラインで、テキスト表示にも切り替えられます。",
+      "de": "Zeigt Spitzenzeiten, Nebenzeiten und Feiertage von DeepSeek über dem Konto als 12-Stunden-Zeitachse oder kompakten Text-Countdown an.",
+      "es": "Muestra sobre la cuenta las horas punta, valle y festivas de DeepSeek como línea temporal de 12 horas o cuenta atrás de texto.",
+      "fr": "Affiche au-dessus du compte les heures pleines, creuses et fériées de DeepSeek en frise sur 12 heures ou en compte à rebours texte.",
+      "pt": "Mostra acima da conta os horários de pico, fora de pico e feriados da DeepSeek como linha temporal de 12 horas ou contagem em texto.",
+      "ru": "Показывает над строкой аккаунта пиковые, непиковые и праздничные часы DeepSeek в виде 12-часовой шкалы или текстового отсчёта."
+    }
+  },
+  "hideAccount": {
+    "title": {
+      "en": "Hide sidebar account card",
+      "zh": "隐藏侧栏账号卡片",
+      "ja": "サイドバーのアカウントカードを隠す",
+      "de": "Kontokarte aus der Seitenleiste ausblenden",
+      "es": "Ocultar la tarjeta de cuenta de la barra lateral",
+      "fr": "Masquer la carte de compte dans la barre latérale",
+      "pt": "Ocultar o cartão da conta na barra lateral",
+      "ru": "Скрыть карточку аккаунта на боковой панели"
+    },
+    "description": {
+      "en": "Moves the More or account menu and any desktop update from the sidebar to this plugin’s settings.",
+      "zh": "将侧栏底部的「更多」或账号菜单和可用的「新版本」入口移到本插件设置。",
+      "ja": "サイドバー下部の「その他」またはアカウントメニューと、利用可能な更新のボタンをこのプラグインの設定に移します。",
+      "de": "Verschiebt das Menü „Mehr“ bzw. das Kontomenü und verfügbare Updates aus der Seitenleiste in die Einstellungen dieses Plugins.",
+      "es": "Mueve el menú «Más» o el de la cuenta y las actualizaciones disponibles de la barra lateral a la configuración de este complemento.",
+      "fr": "Déplace le menu « Plus » ou le menu du compte et les mises à jour disponibles de la barre latérale vers les paramètres de cette extension.",
+      "pt": "Move o menu “Mais” ou o menu da conta e as atualizações disponíveis da barra lateral para as configurações deste plugin.",
+      "ru": "Переносит меню «Ещё» или меню аккаунта и кнопку доступного обновления с боковой панели в настройки этого плагина."
+    }
+  },
+  "quiet": {
+    "title": {
+      "en": "Quiet context menu",
+      "zh": "安静右键菜单",
+      "ja": "静かなコンテキストメニュー",
+      "de": "Ruhiges Kontextmenü",
+      "es": "Menú contextual discreto",
+      "fr": "Menu contextuel discret",
+      "pt": "Menu de contexto discreto",
+      "ru": "Тихое контекстное меню"
+    },
+    "description": {
+      "en": "Suppresses accidental single-item Copy menus on right-click while keeping native Copy on selected text, input edit menus, and DSH menus.",
+      "zh": "避免在按钮、空白处或未划选的正文上右键误弹系统 Copy 菜单，同时保留手动划选后的右键复制、输入框编辑菜单与内置菜单。",
+      "ja": "テキスト未選択時の右クリックで Copy のみのシステムメニューが誤表示されるのを防ぎ、選択テキストのコピー、入力欄メニュー、DSH メニューは維持します。",
+      "de": "Unterdrückt versehentliche native Copy-Kontextmenüs ohne Textauswahl und erhält das Kopieren markierter Texte, Eingabemenüs und DSH-Menüs.",
+      "es": "Evita que aparezca el menú nativo de solo Copy al hacer clic derecho sin selección y conserva Copy en texto seleccionado, menús de edición y menús de DSH.",
+      "fr": "Empêche l’apparition accidentelle du menu natif Copy sans sélection tout en conservant Copy sur le texte sélectionné, les menus de saisie et les menus DSH.",
+      "pt": "Evita o menu nativo apenas com Copy ao clicar com o botão direito sem seleção, mantendo Copy no texto selecionado, menus de edição e menus do DSH.",
+      "ru": "Подавляет случайное системное меню с единственным пунктом Copy при правом клике без выделения, сохраняя Copy для выделенного текста, меню ввода и меню DSH."
+    }
+  },
+  "panel": {
+    "title": {
+      "en": "Plugins panel shortcut",
+      "zh": "插件面板快捷键",
+      "ja": "プラグインパネルの切り替え",
+      "de": "Tastenkürzel für den Plugin-Bereich",
+      "es": "Atajo del panel de complementos",
+      "fr": "Raccourci du panneau des extensions",
+      "pt": "Atalho do painel de plugins",
+      "ru": "Сочетание клавиш для панели плагинов"
+    },
+    "description": {
+      "en": "Mod+Shift+, switches to the Plugins panel, and the next press returns to the page you left. A press while a dialog is open does nothing. Mod is Command on macOS and Control on Windows and Linux; rebind it in Settings > Shortcuts.",
+      "zh": "Mod+Shift+, 切换到插件面板，再按一次回到离开的页面；弹窗打开时不生效。Mod 在 macOS 上是 Command，在 Windows 与 Linux 上是 Ctrl，可在设置 > 快捷键中改键。",
+      "ja": "Mod+Shift+, でプラグインパネルに切り替え、もう一度押すと元のページに戻ります。ダイアログが開いているときは動作しません。Mod は macOS では Command、Windows と Linux では Ctrl です。キーはショートカット設定で変更できます。",
+      "de": "Mod+Shift+, öffnet den Plugin-Bereich; der nächste Tastendruck führt zurück zur vorherigen Seite. Bei einem offenen Dialog passiert nichts. Mod ist auf macOS Command und unter Windows und Linux Strg; die Tastenkombination lässt sich in den Tastenkürzel-Einstellungen ändern.",
+      "es": "Mod+Shift+, abre el panel de complementos y la siguiente pulsación vuelve a la página anterior. Con un diálogo abierto no hace nada. Mod es Command en macOS y Control en Windows y Linux; se puede cambiar en los ajustes de atajos.",
+      "fr": "Mod+Shift+, ouvre le panneau des extensions et l’appui suivant revient à la page précédente. Avec une boîte de dialogue ouverte, rien ne se passe. Mod correspond à Command sur macOS et à Control sous Windows et Linux ; le raccourci se modifie dans les réglages des raccourcis.",
+      "pt": "Mod+Shift+, abre o painel de plugins e um novo toque volta à página anterior. Com uma caixa de diálogo aberta, nada acontece. Mod é Command no macOS e Control no Windows e Linux; o atalho pode ser alterado nas configurações de atalhos.",
+      "ru": "Mod+Shift+, открывает панель плагинов, а повторное нажатие возвращает на предыдущую страницу. При открытом диалоге сочетание не срабатывает. Mod — это Command в macOS и Ctrl в Windows и Linux; сочетание меняется в настройках сочетаний клавиш."
+    }
+  },
+  "entry": {
+    "title": {
+      "en": "Plugins landing page",
+      "zh": "插件页入口管理",
+      "ja": "プラグインの開始タブ",
+      "de": "Starttab für Plugins",
+      "es": "Pestaña inicial de complementos",
+      "fr": "Onglet d’accueil des extensions",
+      "pt": "Aba inicial de plugins",
+      "ru": "Стартовая вкладка плагинов"
+    },
+    "description": {
+      "en": "Choose which tab opens from the Plugins button in the sidebar.",
+      "zh": "选择点击侧栏「插件」时打开的页签。",
+      "ja": "サイドバーの「プラグイン」から開くタブを選べます。",
+      "de": "Wählt den Tab, der sich über „Plugins“ in der Seitenleiste öffnet.",
+      "es": "Elige qué pestaña se abre al pulsar Complementos en la barra lateral.",
+      "fr": "Choisissez l’onglet ouvert par le bouton Extensions dans la barre latérale.",
+      "pt": "Escolha a aba que abre ao clicar em Plugins na barra lateral.",
+      "ru": "Выберите вкладку, которая открывается кнопкой «Плагины» в боковой панели."
+    }
+  },
+  "tabOrder": {
+    "title": {
+      "en": "Plugin tab order",
+      "zh": "插件页签排序",
+      "ja": "プラグインのタブ順序",
+      "de": "Reihenfolge der Plugin-Tabs",
+      "es": "Orden de las pestañas de plugins",
+      "fr": "Ordre des onglets de plugins",
+      "pt": "Ordem das abas de plugins",
+      "ru": "Порядок вкладок на странице плагинов"
+    },
+    "description": {
+      "en": "Drag rows in the settings to reorder the tabs on the Plugins page and choose where new tabs appear.",
+      "zh": "在设置列表中拖动各行，调整插件页的页签顺序，指定新页签出现的位置。",
+      "ja": "設定の行をドラッグしてプラグインページのタブを並べ替え、新しいタブの挿入位置を指定できます。",
+      "de": "Verschieben Sie die Zeilen in den Einstellungen, um die Tabs der Plugin-Seite anzuordnen und den Platz für neue Tabs festzulegen.",
+      "es": "Arrastra las filas en los ajustes para ordenar las pestañas de la página de plugins y elegir dónde aparecen las nuevas.",
+      "fr": "Faites glisser les lignes dans les réglages pour réorganiser les onglets de la page des plugins et choisir où apparaissent les nouveaux.",
+      "pt": "Arraste as linhas nas configurações para ordenar as abas da página de plugins e escolher onde as novas abas aparecem.",
+      "ru": "Перетаскивайте строки в настройках, чтобы упорядочить вкладки на странице плагинов и выбрать место для новых."
+    }
+  },
+  "pluginSearch": {
+    "title": {
+      "en": "Plugin search",
+      "zh": "插件搜索",
+      "ja": "プラグイン検索",
+      "de": "Plugin-Suche",
+      "es": "Búsqueda de plugins",
+      "fr": "Recherche de plugins",
+      "pt": "Pesquisa de plugins",
+      "ru": "Поиск плагинов"
+    },
+    "description": {
+      "en": "Find plugins and bundle members by name, ID or description in Plugins → Search.",
+      "zh": "在「插件 → 搜索」中按名称、标识或描述查找插件和包内成员。",
+      "ja": "「プラグイン → 検索」で名前、ID、説明からプラグインやパッケージ内のメンバーを探せます。",
+      "de": "Unter Plugins → Suche finden Sie Plugins und Paketmitglieder nach Name, ID oder Beschreibung.",
+      "es": "Busca plugins y componentes por nombre, ID o descripción en Plugins → Buscar.",
+      "fr": "Dans Plugins → Recherche, trouvez des plugins et leurs composants par nom, identifiant ou description.",
+      "pt": "Encontre plugins e componentes por nome, ID ou descrição em Plugins → Pesquisar.",
+      "ru": "В разделе «Плагины → Поиск» ищите плагины и компоненты пакетов по названию, идентификатору или описанию."
+    }
+  },
+  "reload": {
+    "title": {
+      "en": "Local plugin reload",
+      "zh": "本地插件重载",
+      "ja": "ローカルプラグインの再インストール",
+      "de": "Lokale Plugins neu installieren",
+      "es": "Reinstalación de complementos locales",
+      "fr": "Réinstallation des extensions locales",
+      "pt": "Reinstalação de plugins locais",
+      "ru": "Переустановка локальных плагинов"
+    },
+    "description": {
+      "en": "Marks local plugins and reinstalls them from their original source.",
+      "zh": "标记本地插件，并在详情页编辑来源地址后卸载重装。",
+      "ja": "ローカルプラグインを識別し、元の場所から再インストールできます。",
+      "de": "Kennzeichnet lokale Plugins und installiert sie aus ihrer ursprünglichen Quelle neu.",
+      "es": "Identifica complementos locales y permite reinstalarlos desde su fuente original.",
+      "fr": "Identifie les extensions locales et permet de les réinstaller depuis leur source d’origine.",
+      "pt": "Identifica plugins locais e permite reinstalá-los a partir da origem.",
+      "ru": "Отмечает локальные плагины и позволяет переустановить их из исходного расположения."
+    }
+  },
+  "audit": {
+    "title": {
+      "en": "Plugin security audit",
+      "zh": "插件安全审计",
+      "ja": "プラグインのセキュリティ監査",
+      "de": "Sicherheitsprüfung für Plugins",
+      "es": "Auditoría de seguridad de plugins",
+      "fr": "Audit de sécurité des extensions",
+      "pt": "Auditoria de segurança de plugins",
+      "ru": "Аудит безопасности плагинов"
+    },
+    "description": {
+      "en": "Drafts a code security review before a plugin update.",
+      "zh": "在更新插件前预填代码安全审计草稿。",
+      "ja": "プラグインの更新前にコードのセキュリティ監査用の下書きを作成します。",
+      "de": "Erstellt vor einem Plugin-Update einen Entwurf für die Sicherheitsprüfung des Codes.",
+      "es": "Prepara un borrador para auditar la seguridad del código antes de actualizar un plugin.",
+      "fr": "Prépare un brouillon pour auditer la sécurité du code avant la mise à jour d’une extension.",
+      "pt": "Prepara um rascunho para revisar a segurança do código antes de atualizar um plugin.",
+      "ru": "Готовит черновик для проверки безопасности кода перед обновлением плагина."
+    }
+  },
+  "swipe": {
+    "title": {
+      "en": "Swipe back",
+      "zh": "侧滑返回",
+      "ja": "スワイプで戻る",
+      "de": "Zurückwischen",
+      "es": "Deslizar para volver",
+      "fr": "Balayer pour revenir",
+      "pt": "Deslizar para voltar",
+      "ru": "Смахивание назад"
+    },
+    "description": {
+      "en": "On the phone Web UI, swipe right from the left edge to go back or, at the conversation, open the session list.",
+      "zh": "在手机版 Web 界面从左边缘向右滑，优先返回。没有可返回的面板时打开会话列表。",
+      "ja": "スマートフォン向けのWeb画面で左端から右にスワイプすると、戻る操作が行われます。戻る先がなければセッション一覧を開きます。",
+      "de": "Wische in der Weboberfläche auf dem Smartphone vom linken Rand nach rechts, um zurückzugehen oder, falls das nicht möglich ist, die Sitzungsliste zu öffnen.",
+      "es": "En la interfaz web del teléfono, desliza hacia la derecha desde el borde izquierdo para volver o, si no hay adónde volver, abrir la lista de sesiones.",
+      "fr": "Sur l’interface web pour téléphone, balayez vers la droite depuis le bord gauche pour revenir en arrière ou, à défaut, ouvrir la liste des sessions.",
+      "pt": "Na interface web do celular, deslize para a direita a partir da borda esquerda para voltar ou, se não houver para onde voltar, abrir a lista de sessões.",
+      "ru": "В веб-интерфейсе на телефоне смахните вправо от левого края, чтобы вернуться назад или открыть список сеансов, если возвращаться некуда."
+    }
+  },
+  "clearance": {
+    "title": {
+      "en": "iOS top clearance",
+      "zh": "iOS 顶部留白",
+      "ja": "iOSの上部余白",
+      "de": "Oberer Abstand unter iOS",
+      "es": "Margen superior en iOS",
+      "fr": "Marge supérieure sur iOS",
+      "pt": "Margem superior no iOS",
+      "ru": "Верхний отступ в iOS"
+    },
+    "description": {
+      "en": "Moves the DSH header below the blurred top edge in the iOS Home Screen app at phone widths.",
+      "zh": "在以手机宽度运行的 iOS 主屏幕应用中，将 DSH 标题栏移到顶部模糊带下方。",
+      "ja": "iOSのホーム画面から開いたアプリがスマートフォン幅で表示されるとき、DSHのヘッダーを上端のぼかし領域より下に移動します。",
+      "de": "Verschiebt die DSH-Kopfzeile bei Smartphone-Breite unter den unscharfen oberen Rand der iOS-Home-Bildschirm-App.",
+      "es": "Desplaza el encabezado de DSH por debajo de la franja superior desenfocada en la app de la pantalla de inicio de iOS, cuando se muestra con un ancho de teléfono.",
+      "fr": "Décale l’en-tête de DSH sous la zone floue supérieure de l’app de l’écran d’accueil d’iOS lorsque la fenêtre a la largeur d’un téléphone.",
+      "pt": "Move o cabeçalho do DSH para baixo da faixa desfocada no topo do app da tela de início do iOS quando a janela tem largura de celular.",
+      "ru": "На экране шириной с телефон сдвигает заголовок DSH ниже размытой полосы вверху приложения, запущенного с экрана «Домой» в iOS."
+    }
+  },
+  "mobileFocus": {
+    "title": {
+      "en": "Tap to focus",
+      "zh": "点按输入框再聚焦",
+      "ja": "タップで入力開始",
+      "de": "Zum Schreiben tippen",
+      "es": "Tocar para escribir",
+      "fr": "Toucher pour écrire",
+      "pt": "Toque para digitar",
+      "ru": "Ввод по касанию"
+    },
+    "description": {
+      "en": "Keep the message field unfocused when opening or switching sessions on any device. Tap or click to type.",
+      "zh": "打开或切换会话时，输入框不会自动聚焦。点按即可输入，手机和电脑均生效。",
+      "ja": "どの端末でもセッションを開いたり切り替えたりしたときに入力欄にフォーカスしません。タップまたはクリックで入力できます。",
+      "de": "Beim Öffnen oder Wechseln einer Sitzung bleibt das Eingabefeld auf allen Geräten ohne Fokus. Zum Schreiben tippen oder klicken.",
+      "es": "Al abrir o cambiar de sesión en cualquier dispositivo, el campo de mensaje no recibe el foco. Toca o haz clic para escribir.",
+      "fr": "Sur tous les appareils, le champ de saisie ne prend pas le focus à l’ouverture ou au changement de session. Touchez-le ou cliquez dessus pour écrire.",
+      "pt": "Ao abrir ou trocar de sessão em qualquer dispositivo, o campo de mensagem não recebe o foco. Toque ou clique para digitar.",
+      "ru": "На всех устройствах при открытии или смене сессии фокус не переходит в поле сообщения. Нажмите на поле для ввода."
+    }
+  },
+  "qwen": {
+    "title": {
+      "en": "Voice input (Qwen3-ASR)",
+      "zh": "语音输入（Qwen3-ASR）",
+      "ja": "音声入力（Qwen3-ASR）",
+      "de": "Spracheingabe (Qwen3-ASR)",
+      "es": "Entrada de voz (Qwen3-ASR)",
+      "fr": "Saisie vocale (Qwen3-ASR)",
+      "pt": "Entrada de voz (Qwen3-ASR)",
+      "ru": "Голосовой ввод (Qwen3-ASR)"
+    },
+    "description": {
+      "en": "Download and switch speech models to transcribe recordings locally on macOS, Windows and Linux.",
+      "zh": "按需下载和切换语音模型，在 macOS、Windows 和 Linux 上本地转写录音。",
+      "ja": "macOS、Windows、Linux で音声認識モデルをダウンロードして切り替え、録音をローカルで文字起こしできます。",
+      "de": "Modelle für die lokale Spracherkennung unter macOS, Windows und Linux herunterladen und wechseln.",
+      "es": "Descarga y elige modelos de voz para transcribir grabaciones de forma local en macOS, Windows y Linux.",
+      "fr": "Téléchargez et choisissez des modèles pour transcrire vos enregistrements en local sous macOS, Windows et Linux.",
+      "pt": "Baixe e escolha modelos de voz para transcrever gravações localmente no macOS, Windows e Linux.",
+      "ru": "Скачивайте и выбирайте модели для локального распознавания речи в macOS, Windows и Linux."
+    }
+  },
+  "dictation": {
+    "title": {
+      "en": "Dictation refine",
+      "zh": "口述整理",
+      "ja": "口述の整理",
+      "de": "Diktat-Verfeinerung",
+      "es": "Refinamiento de dictado",
+      "fr": "Affinage des dictées",
+      "pt": "Refinamento de ditado",
+      "ru": "Улучшение диктовки"
+    },
+    "description": {
+      "en": "Refine dictation and drafts in the composer, correct misheard words in context and undo changes.",
+      "zh": "在输入框里润色听写和草稿，按语境纠正误听，改动可撤销。",
+      "ja": "入力欄で音声入力や下書きを推敲し、文脈に合わせて誤認識を修正したり、変更を取り消したりできます。",
+      "de": "Überarbeite Diktate und Entwürfe im Eingabefeld, korrigiere falsch erkannte Wörter im Kontext und mache Änderungen rückgängig.",
+      "es": "Revisa dictados y borradores en el campo de texto, corrige errores de transcripción según el contexto y deshaz cambios.",
+      "fr": "Révisez dictées et brouillons dans le champ de saisie, corrigez les erreurs de transcription selon le contexte et annulez les modifications.",
+      "pt": "Revise ditados e rascunhos no campo de texto, corrija erros de transcrição pelo contexto e desfaça alterações.",
+      "ru": "Правьте диктовки и черновики в поле ввода, исправляйте ошибки распознавания с учётом контекста и отменяйте изменения."
+    }
   }
 }

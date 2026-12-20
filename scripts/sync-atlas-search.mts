@@ -1,10 +1,18 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readdir, readFile, writeFile } from 'node:fs/promises'
 const { catalog } = await import(new URL('../src/lib/requests.ts', import.meta.url).href) as { catalog: Record<string, string> }
 const languages = ['en', 'zh', 'ja', 'de', 'es', 'fr', 'pt', 'ru']
 const entries = await Promise.all(Object.entries(catalog).map(async ([leaf, id]) => {
   const title: Record<string, string> = {}, description: Record<string, string> = {}
+  const directory = new URL(`../../${id}/locale/`, import.meta.url)
+  const available = await readdir(directory)
   for (const lang of languages) {
-    const url = new URL(`../../${id}/locale/${lang}.json`, import.meta.url)
+    // The UI skin publishes only English and Chinese. Preserve the standalone fallback.
+    if (id === catalog.skin && lang !== 'en' && lang !== 'zh' && !available.includes(`${lang}.json`)) {
+      title[lang] = title.en
+      description[lang] = description.en
+      continue
+    }
+    const url = new URL(`${lang}.json`, directory)
     const { meta } = JSON.parse(await readFile(url, 'utf8'))
     if (typeof meta.title !== 'string' || typeof meta.description !== 'string') throw new Error(`Invalid metadata: ${url}`)
     title[lang] = meta.title

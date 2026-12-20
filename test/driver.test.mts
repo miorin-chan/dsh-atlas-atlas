@@ -36,7 +36,7 @@ test('one full host inventory resolves all members, including the distinct quick
   const { calls, driver } = fixture([direct], [active])
   const { quick, ...missing } = await driver.read()
   assert.deepEqual(calls, [['bundles'], ['plugins']])
-  assert.equal(Object.keys(missing).length, 27)
+  assert.equal(Object.keys(missing).length, 53)
   assert.ok(Object.values(missing).every(value => value === null))
   assert.ok(quick && typeof quick === 'object')
   assert.equal(quick.active, true)
@@ -48,17 +48,24 @@ test('one full host inventory resolves all members, including the distinct quick
   }
 })
 
-test('agent preset switch requires the standalone dsh-preset-switch row and detects a competing provider', async () => {
-  const name = '@miorin/dsh-agent-preset-switch'
-  const row = { rowId: 'dsh-preset-switch', moduleName: name, entryId: 'include/dsh-preset-switch' }
+for (const [leaf, id, rowId] of [
+  ['quick', 'dsh-workspace-switcher', 'workspace-switcher'],
+  ['badge', 'dsh-workspace-title-badge', 'workspace-title-badge'],
+  ['preset', 'dsh-workspace-default-preset', 'workspace-default-preset'],
+  ['agentPreset', 'dsh-agent-preset-switch', 'dsh-preset-switch'],
+  ['atelier', 'dsh-repo-atelier', 'dsh-vcs-panel'],
+  ['qwen', 'dsh-qwen3-asr', 'qwen3-asr-1.7b'],
+] as const) test(`${id} requires the standalone ${rowId} row and detects a competing provider`, async () => {
+  const name = `@miorin/${id}`
+  const row = { rowId, moduleName: name, entryId: `include/${rowId}` }
   const bundle = { ...direct, name, rows: [row] }
   const plugin = { ...active, moduleName: name, entryId: row.entryId }
-  const result = (await fixture([bundle], [plugin]).driver.read()).agentPreset
+  const result = (await fixture([bundle], [plugin]).driver.read())[leaf]
   assert.ok(result && typeof result === 'object' && result.active)
-  const invalid = { ...bundle, rows: [{ ...row, rowId: 'dsh-agent-preset-switch' }] }
-  assert.equal((await fixture([invalid], [plugin]).driver.read()).agentPreset, 'unverified')
+  const invalid = { ...bundle, rows: [{ ...row, rowId: id }] }
+  assert.equal((await fixture([invalid], [plugin]).driver.read())[leaf], 'unverified')
   const other = { ...bundle, name: 'other', rows: [{ ...row, moduleName: 'other' }] }
-  assert.equal((await fixture([bundle, other], [plugin]).driver.read()).agentPreset, 'conflict')
+  assert.equal((await fixture([bundle, other], [plugin]).driver.read())[leaf], 'conflict')
 })
 
 test('bundle off and native row off are distinct and preserve the same install identity', async () => {

@@ -5,10 +5,15 @@ import type { Driver, Inventory } from '../lib/controller.js'
 import { catalog, type Leaf } from '../lib/requests.js'
 
 const packageName = (leaf: Leaf) => `@miorin/${catalog[leaf]}`
+// Standalone patches whose stable row ID differs from the package basename.
+const rowIds: Partial<Record<Leaf, string>> = {
+  quick: 'workspace-switcher', badge: 'workspace-title-badge', preset: 'workspace-default-preset',
+  agentPreset: 'dsh-preset-switch', atelier: 'dsh-vcs-panel', qwen: 'qwen3-asr-1.7b',
+}
 
 function inventory(leaf: Leaf, bundles: BundleInfo[], plugins: PluginInfo[]): Inventory {
   const name = packageName(leaf)
-  const id = leaf === 'quick' ? 'workspace-switcher' : leaf === 'agentPreset' ? 'dsh-preset-switch' : catalog[leaf]
+  const id = rowIds[leaf] ?? catalog[leaf]
   if (bundles.some(other => other.enabled && other.name !== name &&
     other.rows.some(row => row.rowId === id || row.moduleName === name))) return 'conflict'
 

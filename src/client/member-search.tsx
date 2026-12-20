@@ -1,25 +1,21 @@
 import { Button, IconCloseOutlineRegular, IconSearchOutlineRegular, Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useMemo, useRef, useState } from 'react'
-import { topics as topicOrder } from '../lib/atlas.js'
-import { groups, isTopic, type Item, type Leaf, type TopicOwner } from '../lib/requests.js'
-import { aliasesFor, combine, describeMatch, fields, matchParts, searchTerms } from '../lib/search-match.js'
+import { topics } from '../lib/atlas.js'
+import { groups, type Item, type Leaf } from '../lib/requests.js'
+import { aliasesFor, combine, describeMatch, fields, matchParts, normalize, searchTerms } from '../lib/search-match.js'
 import type { SearchFilter, SearchState } from '../lib/search-state.js'
 import { LABELS, type Language, type Translate } from './labels.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
 import { SearchFilters } from './search-filters.js'
 
-export type TopicId = TopicOwner extends `topic:${infer Id}` ? Id : never
-export const topics = topicOrder.filter((id): id is TopicId => isTopic(`topic:${id}`))
-export type Section = TopicId | 'scenes'
-export const topicOwner = (topic: TopicId): TopicOwner => `topic:${topic}`
-const membership = new Map<Leaf, Section>()
-for (const topic of topics) for (const leaf of groups[topicOwner(topic)]) membership.set(leaf, topic)
-// A scene can borrow a topic member. Keep it in the topic and show every requester on that single row.
-export const scenarioOnly = [...new Set<Leaf>([...groups['scenario:focus'], ...groups['scenario:background']])]
-  .filter(leaf => !membership.has(leaf))
-const headings = new Map([...topics, 'scenes' as const].map(section => [section, fields('title',
-  Object.fromEntries(Object.entries(LABELS).map(([language, labels]) => [language, labels[section]])),
-)]))
+// Search each shared member under its own topic, independently of current scene requests.
+const headings = new Map<Leaf, ReturnType<typeof fields>>()
+const topicTitles = new Set<string>()
+for (const topic of topics) {
+  const titles = fields('title', Object.fromEntries(Object.entries(LABELS).map(([lang, labels]) => [lang, labels[topic]])))
+  for (const title of titles) topicTitles.add(title.key)
+  for (const leaf of groups[`topic:${topic}`]) headings.set(leaf, titles)
+}
 
 const states = { running: 'enabled', stopped: 'disabled', absent: 'notInstalled' } as const
 export function knownState(item: Item): SearchState | undefined {
@@ -30,13 +26,18 @@ export function useMemberSearch(items: Item[] | undefined, resolve: (value: Reco
   const [query, change] = useState('')
   const [filter, select] = useState<SearchFilter>('all')
   const terms = useMemo(() => searchTerms(query), [query])
+  const exact = normalize(query)
+  const fullTopic = topicTitles.has(exact)
   const hits = new Map<Leaf, ReturnType<typeof describeMatch>>()
   for (const item of items ?? []) {
     if (filter !== 'all' && knownState(item) !== filter) continue
+    const titles = headings.get(item.leaf)!
+    // A complete heading should not split into a common suffix and a word in an unrelated plugin description.
+    if (fullTopic && !titles.some(title => title.key === exact)) continue
     const { title, description } = MEMBER_CATALOG[item.leaf]
     const sources = terms.length ? [
       ...fields('title', title), ...fields('description', description), ...fields('identifier', item.packageName),
-      ...aliasesFor(item.packageName), ...headings.get(membership.get(item.leaf) ?? 'scenes')!,
+      ...aliasesFor(item.packageName), ...titles,
     ] : []
     const index = combine(sources)
     if (terms.every(term => matchParts(index, term))) {

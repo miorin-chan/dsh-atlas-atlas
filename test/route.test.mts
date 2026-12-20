@@ -25,6 +25,7 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   })
   let route: { path: string; methods: string[]; fetch(request: Request): Promise<Response> }
   const scope = {
+    get(service: string) { assert.equal(service, 'speechToText'); return undefined },
     profileContext: { dir, installAnchor: dir },
     connection: { fetch: { register(value: typeof route) { route = value } } },
     effect: (run: () => void) => run(),
@@ -39,6 +40,9 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   const url = `https://fixture.invalid${ROUTE}`
   const post = (body: string, type = 'application/json') => route.fetch(new Request(url, { method: 'POST', body, headers: { 'Content-Type': type } }))
   assert.equal((await route!.fetch(new Request(url))).headers.get('Cache-Control'), 'no-store')
+  const voice = [{ leaf: 'qwen', owner: 'topic:voice', demand: 'run', revision: 0 }]
+  const missing = await post(JSON.stringify({ action: 'apply', changes: voice, installs: ['@miorin/dsh-qwen3-asr'] }))
+  assert.equal((await missing.json()).error, 'voiceRequired')
   for (const response of [await post('{}', 'text/plain'), await post('{'), await post(' '.repeat(17000)), await post('{"action":"remove"}')]) {
     assert.equal(response.status, 400)
   }

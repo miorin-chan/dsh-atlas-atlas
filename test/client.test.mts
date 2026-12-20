@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import { createElement as h } from 'react'
 import { act, create } from 'react-test-renderer'
+import { topics, type Topic } from '../lib/atlas.js'
 import { catalog, defaults, groups, ROUTE, type Command, type Item, type Leaf, type Result } from '../lib/requests.js'
 import { LABELS, type Language } from '../src/client/labels.ts'
 
@@ -20,7 +21,7 @@ const primitives = {
     'aria-checked': checked, disabled, onClick: () => onChange(!checked) }),
   Tooltip: ({ children }) => children,
   Input: ({ icon, ...props }) => h('input', props),
-  Modal: ({ children, footer, open }) => open ? h('dialog', {}, children, footer) : null,
+  Modal: ({ children, footer, open, title }) => open ? h('dialog', { 'aria-label': title }, children, footer) : null,
   IconChevronDownOutlineRegular: () => null, IconRightUpOutlineRegular: () => null,
   IconCloseOutlineRegular: () => null, IconSearchOutlineRegular: () => null,
 }
@@ -125,14 +126,15 @@ async function setup(t: TestContext, overrides: Item[] = [], view: 'page' | 'tab
 
 test('preview stays separate from actual state, cancel is read-only and apply sends only the confirmed package', async t => {
   const { renderer, button, click, items, commands, source, row } = await setup(t)
-  assert.equal(renderer.root.findAllByType('article').length, 4)
+  assert.equal(renderer.root.findAllByType('article').length, groups['topic:runtime'].length)
   assert.ok(renderer.root.findByProps({ 'data-action': 'runtime-master' }).findByType('button').props.disabled)
   const demand = { leaf: 'acp', owner: 'topic:runtime', demand: 'run', revision: 0 }
-  const installs = [items[0].packageName]
+  const acp = items.findIndex(it => it.leaf === 'acp')
+  const installs = [items[acp].packageName]
   source.respond = cmd => {
     const simulated = item('acp', { requests: { 'topic:runtime': 'run' }, revisions: { 'topic:runtime': 1 }, status: 'install' })
     if (cmd.action === 'preview') return { items: [simulated], installs }
-    items[0] = { ...simulated, actual: 'running', status: 'satisfied' }
+    items[acp] = { ...simulated, actual: 'running', status: 'satisfied' }
     return { items }
   }
   await click(button('acp', 'runtime'))
@@ -152,25 +154,28 @@ test('topic order and disclosures keep shared members on one row while showing a
     status: 'satisfied', actual: 'running', requests: { user: 'keep', 'topic:list': 'run', 'scenario:focus': 'run', 'scenario:background': 'run' },
     revisions: { user: 3, 'topic:list': 7, 'scenario:focus': 2, 'scenario:background': 1 },
   })])
-  assert.deepEqual(renderer.root.findAllByType('section').map(section => section.props['data-section']), ['session', 'list', 'runtime', 'scenes'])
-  assert.deepEqual(leaves(), ['acp', 'byo', 'collapsed', 'quick'])
-  for (const topic of ['session', 'list']) {
+  assert.deepEqual(renderer.root.findAllByType('section').map(section => section.props['data-section']), topics)
+  assert.deepEqual(leaves(), ['acp', 'byo'])
+  for (const topic of topics) {
     const toggle = renderer.root.findByProps({ 'data-action': `${topic}-expand` })
     const panel = renderer.root.findByProps({ id: toggle.props['aria-controls'] })
-    assert.equal(toggle.props['aria-expanded'], false)
-    assert.equal(panel.props.hidden, true)
-    await expand(topic)
+    assert.equal(toggle.props['aria-expanded'], topic === 'runtime')
+    assert.equal(panel.props.hidden, topic !== 'runtime')
+    if (topic !== 'runtime') await expand(topic)
     assert.equal(toggle.props['aria-expanded'], true)
     assert.equal(panel.props.hidden, false)
+    for (const leaf of groups[`topic:${topic}`]) {
+      assert.ok(button(leaf, topic).props['aria-label'].includes(LABELS.zh[`${topic}Name`]))
+    }
   }
-  assert.deepEqual(leaves(), [...groups['topic:session'], ...groups['topic:list'], 'acp', 'byo', 'collapsed', 'quick'])
+  assert.equal(leaves().length, 54)
+  assert.deepEqual(leaves(), topics.flatMap(topic => [...groups[`topic:${topic}`]]))
   assert.deepEqual(leaves().sort(), Object.keys(catalog).sort())
   const summary = row('counts').findByProps({ 'data-sources': '' }).children.join('')
   for (const label of ['listName', 'focus', 'background']) assert.ok(summary.includes(LABELS.zh[label]))
   assert.equal(button('counts', 'list').props['aria-checked'], true)
   assert.equal(button('counts', 'keep').props['aria-pressed'], true)
   assert.equal(button('counts', 'run').props['aria-pressed'], false)
-  assert.equal(row('quick').findAllByProps({ role: 'switch' }).length, 0)
   assert.equal(commands.length, 0)
   await click(button('counts', 'list'))
   assert.deepEqual(commands.at(-1), { action: 'apply', changes: [{ leaf: 'counts', owner: 'topic:list', demand: 'release', revision: 7 }], installs: [], stops: [] })
@@ -178,22 +183,51 @@ test('topic order and disclosures keep shared members on one row while showing a
   assert.deepEqual(commands.at(-1).changes, [{ leaf: 'history', owner: 'topic:session', demand: 'run', revision: 0 }])
 })
 
-for (const id of ['list', 'session'] as const) test(`${id} master previews defaults and only installs missing members after confirmation`, async t => {
+for (const [id, shared] of [['workspace', 'quick'], ['visual', 'collapsed'], ['list', 'counts'], ['session', 'history']] as const) {
+  test(`${id} requests can be withdrawn without clearing an independent run or the focus scene`, async t => {
+    const owner = `topic:${id}` as const
+    const { expand, click, button, commands, row } = await setup(t, [item(shared, {
+      actual: 'running', status: 'satisfied', requests: { [owner]: 'run', 'scenario:focus': 'run', user: 'run' },
+      revisions: { [owner]: 3, 'scenario:focus': 7, user: 4 },
+    })])
+    await expand(id)
+    const sources = row(shared).findByProps({ 'data-sources': '' }).children.join('')
+    for (const name of [LABELS.zh[`${id}Name`], LABELS.zh.focus, LABELS.zh.user]) assert.ok(sources.includes(name))
+    await click(button(shared, id))
+    const changes = [{ leaf: shared, owner, demand: 'release', revision: 3 }]
+    assert.deepEqual(commands, [{ action: 'preview', changes }, { action: 'apply', changes, installs: [], stops: [] }])
+  })
+}
+
+const defaultCounts = { workspace: 5, session: 14, list: 9, continuity: 2, visual: 3, plugin: 6, mobile: 3, runtime: 0, voice: 1 }
+const sharedDefaults: Partial<Record<Topic, Leaf>> = { list: 'counts', session: 'history', workspace: 'quick' }
+for (const id of topics) test(`${id} master respects defaults and only installs missing members after confirmation`, async t => {
   const owner = `topic:${id}` as const
-  const shared = id === 'list' ? 'counts' : 'history'
-  const { renderer, click, master, items, source, commands } = await setup(t, [item(shared, {
+  const shared = sharedDefaults[id]
+  const { renderer, click, master, items, source, commands } = await setup(t, shared ? [item(shared, {
     requests: { user: 'run', 'scenario:focus': 'run' }, actual: 'running', status: 'satisfied', revisions: { [owner]: 2, user: 5 },
-  })])
-  const changes = defaults[owner].map(leaf => ({ leaf, owner, demand: 'run', revision: leaf === shared ? 2 : 0 }))
-  const installs = defaults[owner].filter(leaf => leaf !== shared).map(leaf => `@miorin/${catalog[leaf]}`)
-  assert.equal(changes.length, id === 'list' ? 9 : 14)
-  assert.ok(!changes.some(c => c.leaf === 'whale'))
+  })] : [])
+  const selected: readonly Leaf[] = defaults[owner]
+  assert.equal(selected.length, defaultCounts[id])
+  if (id === 'runtime') {
+    assert.equal(master(id).props.disabled, true)
+    assert.equal(commands.length, 0)
+    return
+  }
+  const changes = selected.map(leaf => ({ leaf, owner, demand: 'run', revision: leaf === shared ? 2 : 0 }))
+  const installs = selected.filter(leaf => leaf !== shared).map(leaf => `@miorin/${catalog[leaf]}`)
+  if (shared) assert.equal(installs.length, changes.length - 1)
+  for (const optional of ['whale', 'iceberg', 'resonance', 'collapsed', 'skin', 'brand', 'swap', 'hideAccount', 'qwen'] as const) {
+    assert.ok(!selected.includes(optional))
+  }
   source.respond = cmd => cmd.action === 'preview'
     ? { items: items.map(it => installs.includes(it.packageName) ? { ...it, status: 'install' } : it), installs }
     : { items }
   assert.equal(master(id).props['aria-checked'], false)
+  assert.equal(master(id).props['aria-label'], `${LABELS.zh[id]} · ${LABELS.zh.startDefaults} (${selected.length})`)
   await click(master(id))
   assert.deepEqual(commands, [{ action: 'preview', changes }])
+  assert.equal(renderer.root.findByType('dialog').props['aria-label'], `${LABELS.zh.review} (${installs.length})`)
   const dialog = renderer.root.findByProps({ 'data-atlas-installs': '' })
   assert.equal(dialog.props.tabIndex, 0)
   assert.deepEqual(dialog.findAllByType('code').map(el => el.children[0]), installs)
@@ -226,6 +260,26 @@ test('topic activation requires permission for missing members, while installed 
   ], installs: [], stops: [] })
 })
 
+test('native voice input is required for Qwen activation but not for keeping it or running dictation', async t => {
+  const { master, button, expand, renderer } = await setup(t, [item('qwen', { needsVoiceInput: true })])
+  await expand('voice')
+  assert.equal(master('voice').props.disabled, false)
+  assert.equal(button('dictation', 'voice').props.disabled, false)
+  assert.equal(button('qwen', 'voice').props.disabled, true)
+  assert.equal(button('qwen', 'run').props.disabled, true)
+  assert.equal(button('qwen', 'keep').props.disabled, false)
+  assert.equal(renderer.root.findByProps({ 'data-voice-required': '' }).children[0], LABELS.zh.voiceRequired)
+})
+
+test('a paused recognition request cannot resume without native voice input', async t => {
+  const { master, commands } = await setup(t, [item('qwen', {
+    needsVoiceInput: true, actual: 'stopped', paused: true, revisions: { 'topic:voice': 2 },
+  })])
+  assert.equal(master('voice').props.disabled, true)
+  assert.ok(master('voice').props['aria-label'].includes(LABELS.zh.voiceRequired))
+  assert.deepEqual(commands, [])
+})
+
 test('conflicts block affected defaults only and remain discoverable in collapsed headings', async t => {
   const { master, renderer } = await setup(t, [item('whale', { status: 'conflict' }), item('history', { status: 'unverified' })])
   assert.equal(master('list').props.disabled, false)
@@ -249,8 +303,37 @@ test('search and status filters expose hidden matches without permitting topic e
   assert.deepEqual(leaves(), ['history'])
   assert.ok(master('session').props.disabled)
   await click(renderer.root.findByProps({ 'data-search-filter': 'all' }))
-  assert.deepEqual(leaves(), [...groups['topic:list'], 'acp', 'byo', 'collapsed', 'quick'])
+  assert.deepEqual(leaves(), [...groups['topic:list'], 'acp', 'byo'])
   assert.deepEqual(commands, [])
+})
+
+test('a full translated topic title only finds members of that topic, including optional ones', async t => {
+  const { type, leaves, master, commands } = await setup(t)
+  for (const topic of topics) {
+    await type(LABELS.zh[topic])
+    assert.deepEqual(leaves(), groups[`topic:${topic}`])
+    assert.ok(master(topic).props.disabled)
+  }
+  await type(LABELS.en.workspace)
+  assert.deepEqual(leaves(), groups['topic:workspace'])
+  await type('')
+  assert.deepEqual(leaves(), groups['topic:runtime'])
+  assert.deepEqual(commands, [])
+})
+
+test('a search can select an optional visual member already used by a scene without enabling its neighbors', async t => {
+  const { type, leaves, master, click, commands, button } = await setup(t, [item('collapsed', {
+    actual: 'running', status: 'satisfied', requests: { 'scenario:focus': 'run' }, revisions: { 'scenario:focus': 5 },
+  })])
+  await type(`${LABELS.ja.visual} 隐藏左侧栏`)
+  assert.deepEqual(leaves(), ['collapsed'])
+  assert.ok(master('visual').props.disabled)
+  assert.equal(button('collapsed', 'visual').props['aria-checked'], false)
+  await click(button('collapsed', 'visual'))
+  const changes = [{ leaf: 'collapsed', owner: 'topic:visual', demand: 'run', revision: 0 }]
+  assert.deepEqual(commands, [{ action: 'preview', changes }, { action: 'apply', changes, installs: [], stops: [] }])
+  await type('')
+  assert.deepEqual(leaves(), ['acp', 'byo'])
 })
 
 test('independent edits carry only user revision, including a stale edit while two scenarios share a leaf', async t => {

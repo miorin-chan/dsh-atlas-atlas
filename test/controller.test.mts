@@ -12,7 +12,7 @@ const run = (leaf: Leaf, owner: Change['owner'], revision = 0): Change => ({ lea
 const names = (leaves: readonly Leaf[]) => leaves.map(leaf => `@miorin/${catalog[leaf]}`)
 const item = (result: Result, leaf: Leaf = 'counts') => result.items.find(row => row.leaf === leaf)!
 const direct = (active: boolean) => ({ source: 'direct', active, rowDisabled: false })
-function fixture(t: TestContext) {
+function fixture(t: TestContext, voiceReady = () => true) {
   const dir = mkdtempSync(join(tmpdir(), 'atlas-request-test-'))
   t.after(() => { assert.match(dir, /atlas-request-test-\w+$/); rmSync(dir, { recursive: true }) })
   const store = profileStore(dir)
@@ -23,10 +23,49 @@ function fixture(t: TestContext) {
     async install(leaf) { assert.equal(inventory[leaf], null); writes.push(`install ${leaf}`); inventory[leaf] = direct(false) },
     async select(leaf, enabled) { writes.push(`${enabled} ${leaf}`); inventory[leaf] = direct(enabled) },
   }
-  const host = createController(store, driver)
+  const host = createController(store, driver, voiceReady)
   const apply = (changes: Change[], installs: string[] = []) => host.submit({ action: 'apply', changes, installs, stops: changes.map(c => c.leaf) })
-  return { dir, driver, inventory, writes, store, host, apply, restart: () => createController(profileStore(dir), driver) }
+  return { dir, driver, inventory, writes, store, host, apply, restart: () => createController(profileStore(dir), driver, voiceReady) }
 }
+
+test('a missing voice service blocks only recognition, including after preview, without selecting native bundles', async t => {
+  let ready = true
+  const f = fixture(t, () => ready)
+  const changes = [run('dictation', 'topic:voice'), run('qwen', 'topic:voice')]
+  const approval = await f.host.submit({ action: 'preview', changes })
+  assert.equal(approval.installs?.length, 2)
+  ready = false
+  assert.equal((await f.apply(changes, approval.installs)).error, 'voiceRequired')
+  assert.deepEqual(f.writes, [])
+  assert.deepEqual(f.store.read(), {})
+  const kept = await f.apply([changes[0], { ...changes[1], owner: 'user', demand: 'keep' }], approval.installs)
+  assert.equal(item(kept, 'qwen').needsVoiceInput, true)
+  assert.equal(item(kept, 'dictation').actual, 'running')
+  assert.equal(item(kept, 'qwen').actual, 'stopped')
+  ready = true
+  const started = await f.apply([changes[1]])
+  assert.equal(item(started, 'qwen').actual, 'running')
+  assert.equal(item(started, 'qwen').needsVoiceInput, undefined)
+  assert.deepEqual(f.writes, ['install dictation', 'true dictation', 'install qwen', 'true qwen'])
+})
+
+test('losing voice input after installation leaves Qwen stopped until an explicit retry', async t => {
+  let ready = true
+  const f = fixture(t, () => ready)
+  const install = f.driver.install
+  f.driver.install = async leaf => { await install(leaf); ready = false }
+  const failed = await f.apply([run('qwen', 'topic:voice')], names(['qwen']))
+  assert.equal(failed.error, 'voiceRequired')
+  assert.equal(item(failed, 'qwen').status, 'start')
+  const host = f.restart()
+  const retry = { action: 'retry', leaf: 'qwen' }
+  assert.equal((await host.submit(retry)).error, 'voiceRequired')
+  ready = true
+  assert.equal(item(await host.snapshot(), 'qwen').actual, 'stopped')
+  assert.deepEqual(f.writes, ['install qwen'])
+  assert.equal(item(await host.submit(retry), 'qwen').actual, 'running')
+  assert.deepEqual(f.writes, ['install qwen', 'true qwen'])
+})
 
 test('full scenes: read-only preview, deduplicated confirmation, two source edits and inverse only', async t => {
   const f = fixture(t)
@@ -130,50 +169,83 @@ test('pausing the runtime theme remembers only chosen members across restart and
   assert.equal((await f.apply([{ ...run('counts', focus), paused: true }])).error, 'invalid')
 })
 
-test('topics use independent packages once, with explicit defaults and no implicit runtime or whale request', async t => {
+test('all nine topics partition the independent packages and only request their explicit defaults', async t => {
   const leaves = Object.values(catalog)
-  assert.equal(new Set(leaves).size, 28)
+  assert.equal(new Set(leaves).size, 54)
   assert.ok(leaves.every(id => !id.startsWith('dsh-atlas-')))
   const topics = Object.keys(defaults) as TopicOwner[]
   const members = topics.flatMap(owner => groups[owner])
-  assert.equal(new Set(members).size, members.length)
+  assert.deepEqual([...members].sort(), Object.keys(catalog).sort())
+  const optional = new Set<Leaf>(['iceberg', 'whale', 'resonance', 'skin', 'brand', 'collapsed', 'swap', 'hideAccount',
+    'acp', 'byo', 'qwen'])
+  assert.deepEqual(topics.map(owner => groups[owner].length), [6, 14, 10, 3, 8, 6, 3, 2, 2])
   const f = fixture(t)
   const { items } = await f.host.snapshot()
   assert.deepEqual(topicSelection(items, 'topic:runtime').changes, [])
   assert.deepEqual(topicSelection(items.filter(row => row.leaf !== 'history'), 'topic:session').changes, [])
-  for (const owner of ['topic:session', 'topic:list'] as const) {
+  for (const owner of topics) {
     const { checked, changes } = topicSelection(items, owner)
     assert.equal(checked, false)
     const chosen = changes.map(change => change.leaf)
-    assert.deepEqual(chosen, groups[owner].filter(leaf => leaf !== 'whale'))
-    assert.equal(changes.length, owner === 'topic:list' ? 9 : 14)
+    assert.deepEqual(chosen, groups[owner].filter(leaf => !optional.has(leaf)))
+    if (owner === 'topic:runtime') continue
     assert.equal((await f.apply(changes, names(chosen.slice(1)))).error, 'confirmation')
     assert.ok(chosen.every(key => !f.inventory[key]))
     const result = await f.apply(changes, names(chosen))
     assert.equal(result.undo!.length, changes.length)
     assert.ok(chosen.every(key => item(result, key).actual === 'running'))
   }
-  assert.equal(f.inventory.whale, null)
-  assert.equal(f.writes.length, 46)
+  for (const key of optional) assert.equal(f.inventory[key], null)
+  assert.equal(f.writes.length, 2 * (leaves.length - optional.size))
 })
 
-test('scenes and topics share history, background jobs and counts in either withdrawal order', async t => {
+test('every topic and scenario can coexist across restart and withdraw without duplicate installs or early stops', async t => {
+  const f = fixture(t)
+  const owners = Object.keys(groups) as (keyof typeof groups)[]
+  const all = owners.flatMap(owner => groups[owner].map(leaf => run(leaf, owner)))
+  const required = names(Object.keys(catalog) as Leaf[])
+  const first = await f.apply(all, required)
+  assert.equal(first.error, undefined)
+  assert.equal(first.undo?.length, 60)
+  assert.equal(first.items.filter(row => row.actual === 'running').length, 54)
+  assert.equal(f.writes.length, 108)
+  const host = f.restart()
+  const pause = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(first.items, key).changes)
+  const standalone = first.items.filter(row => !row.requests[focus] && !row.requests[background]).map(row => row.leaf)
+  assert.equal(standalone.length, 49)
+  const release = { action: 'apply', changes: pause, stops: standalone } as const
+  assert.equal((await host.submit({ ...release, stops: standalone.slice(1) })).error, 'confirmation')
+  assert.equal(f.writes.length, 108)
+  const held = await host.submit(release)
+  assert.equal(held.items.filter(row => row.paused).length, 54)
+  assert.deepEqual(held.items.filter(row => row.actual === 'running').map(row => row.leaf).sort(),
+    ['collapsed', 'counts', 'history', 'jobs', 'quick'])
+  const resume = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(held.items, key).changes)
+  const resumed = await host.submit({ action: 'apply', changes: resume })
+  assert.ok(resumed.items.every(row => row.actual === 'running' && !row.paused))
+  assert.equal(f.writes.length, 108 + 49 * 2)
+})
+
+test('both withdrawal orders keep all five shared members until the last requester leaves', async t => {
   for (const topicsFirst of [false, true]) {
     const f = fixture(t)
-    const topics = [run('history', 'topic:session'), run('counts', 'topic:list'), run('jobs', 'topic:list')]
-    const scenes = [run('history', focus), run('counts', focus), run('counts', background), run('jobs', background)]
-    const installed = names(['history', 'counts', 'jobs'])
+    const topics = [run('quick', 'topic:workspace'), run('collapsed', 'topic:visual'), run('history', 'topic:session'),
+      run('counts', 'topic:list'), run('jobs', 'topic:list')]
+    const scenes = [focus, background].flatMap(owner => groups[owner].map(leaf => run(leaf, owner)))
+    const installed = names(topics.map(change => change.leaf))
     const [first, second] = topicsFirst ? [topics, scenes] : [scenes, topics]
     const saved = await f.apply(first, installed)
     const shared = await f.apply(second)
-    assert.equal(f.writes.length, 6)
+    assert.equal(f.writes.length, 10)
+    assert.deepEqual(item(shared, 'quick').requests, { 'topic:workspace': 'run', [focus]: 'run' })
+    assert.deepEqual(item(shared, 'collapsed').requests, { 'topic:visual': 'run', [focus]: 'run' })
     assert.deepEqual(item(shared).requests, { 'topic:list': 'run', [focus]: 'run', [background]: 'run' })
     const held = await f.apply(saved.undo!)
-    assert.ok(['history', 'counts', 'jobs'].every(key => item(held, key as Leaf).actual === 'running'))
-    assert.equal(f.writes.length, 6)
+    assert.ok(topics.every(({ leaf }) => item(held, leaf).actual === 'running'))
+    assert.equal(f.writes.length, 10)
     const end = await f.apply(shared.undo!)
-    assert.equal(end.items.filter(row => row.status === 'cleanup-candidate').length, 3)
-    assert.equal(f.writes.length, 9)
+    assert.equal(end.items.filter(row => row.status === 'cleanup-candidate').length, 5)
+    assert.equal(f.writes.length, 15)
   }
 })
 

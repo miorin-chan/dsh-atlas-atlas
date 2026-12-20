@@ -7,10 +7,11 @@ import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-plugin-manager/remote'
 import { useId, useState, useSyncExternalStore } from 'react'
+import { topics, type Topic } from '../lib/atlas.js'
 import { groups, topicSelection, type Demand, type Item, type Owner } from '../lib/requests.js'
 import { LABELS, type AtlasLabelKey, type Language } from './labels.js'
 import { MEMBER_CATALOG } from './member-catalog.js'
-import { knownState, MemberSearch, scenarioOnly, topicOwner, topics, useMemberSearch, type Section, type TopicId } from './member-search.js'
+import { knownState, MemberSearch, useMemberSearch } from './member-search.js'
 import { registerPluginTab } from './plugin-tab.js'
 import { icons } from './published-icons.js'
 import { marked, MatchReasons, useReasonLabel } from './search-evidence.js'
@@ -21,7 +22,9 @@ const NS = 'dsh-atlas-atlas'
 const CONFIG_SLOT = 'plugins.bundle.config'
 const DEV_SHORTCUT_FACTORY = 'dsh-atlas-dev.manager-shortcut'
 const names = {
-  'topic:session': 'sessionName', 'topic:list': 'listName', 'topic:runtime': 'runtimeName',
+  'topic:workspace': 'workspaceName', 'topic:session': 'sessionName', 'topic:list': 'listName',
+  'topic:continuity': 'continuityName', 'topic:visual': 'visualName', 'topic:plugin': 'pluginName',
+  'topic:mobile': 'mobileName', 'topic:runtime': 'runtimeName', 'topic:voice': 'voiceName',
   'scenario:focus': 'focus', 'scenario:background': 'background', user: 'user',
 } as const satisfies Record<Owner, AtlasLabelKey>
 const owners = Object.keys(names) as Owner[]
@@ -72,12 +75,12 @@ export function apply(ctx: ClientContext): void {
     const search = useMemberSearch(items, resolve)
     const reasonLabel = useReasonLabel(language, t)
     const groupId = useId()
-    const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({ runtime: true, scenes: true })
+    const [expanded, setExpanded] = useState<Partial<Record<Topic, boolean>>>({ runtime: true })
     if (!bundles || !plugins) return <p role="alert">{t('readDenied')}</p>
     const navigation = openPackage ? undefined : ctx.get('pluginNavigation')
     const open = openPackage ?? navigation?.openBundle?.bind(navigation)
 
-    function member(item: Item, section: Section) {
+    function member(item: Item, topic: Topic) {
       const { leaf, actual, requests, revisions, status, packageName } = item
       const meta = MEMBER_CATALOG[leaf]
       const title = resolve(meta.title)
@@ -85,8 +88,8 @@ export function apply(ctx: ClientContext): void {
       const hit = search.hits.get(leaf)
       if (!hit) return null
       const state = knownState(item)
-      const owner = section === 'scenes' ? undefined : topicOwner(section)
-      const ask = owner && t(item.paused ? 'paused' : 'ask', { name: t(names[owner]) })
+      const owner = `topic:${topic}` as const
+      const ask = t(item.paused ? 'paused' : 'ask', { name: t(names[owner]) })
       const change = (owner: Owner, demand: Demand) => void submit([{ leaf, owner, demand, revision: revisions[owner] ?? 0 }])
       const disabled = !writable || busy || !!confirmation || !state || (!canInstall && actual === 'absent')
       const pending = status === 'install' || status === 'start' || status === 'stop'
@@ -105,44 +108,48 @@ export function apply(ctx: ClientContext): void {
                 onClick={() => open(packageName)} />
             </Tooltip>}
           </div>
-          {owner && <label data-action={section}>{ask}
-            <Switch label={`${title} · ${ask}`} checked={requests[owner] === 'run'} disabled={disabled}
+          <label data-action={topic}>{ask}
+            <Switch label={`${title} · ${ask}`} checked={requests[owner] === 'run'} disabled={disabled || (!!item.needsVoiceInput && !requests[owner])}
               onChange={next => change(owner, next ? 'run' : 'release')} />
-          </label>}
+          </label>
         </div>
         <div className="atlas-hint">{marked(description, hit.description)}</div>
         <MatchReasons reasons={hit.reasons} label={reasonLabel} />
+        {item.needsVoiceInput && <div className="atlas-hint" data-voice-required="">{t('voiceRequired')}</div>}
         {alert && <div role="alert">{alert}</div>}
         <Sources item={item} />
         <div className="atlas-actions" role="group" aria-label={title}>
           {(['keep', 'run'] as const).map(demand => {
             const selected = requests.user === demand
             return <Button key={demand} size="sm" variant="outline" data-action={demand} aria-pressed={selected}
-              disabled={disabled} onClick={() => change('user', selected ? 'release' : demand)}>{t(demand)}</Button>
+              disabled={disabled || (!!item.needsVoiceInput && demand === 'run' && !selected)}
+              onClick={() => change('user', selected ? 'release' : demand)}>{t(demand)}</Button>
           })}
-          {pending && <Button size="sm" variant="outline" data-action="retry" disabled={disabled}
+          {pending && <Button size="sm" variant="outline" data-action="retry"
+            disabled={disabled || (!!item.needsVoiceInput && status !== 'stop' && Object.values(requests).includes('run'))}
             onClick={() => retry(item)}>{t('retry')}</Button>}
         </div>
       </article>
     }
 
-    function master(id: TopicId, rows: Item[]) {
-      const owner = topicOwner(id)
-      const { checked, changes } = topicSelection(items ?? [], owner)
+    function master(id: Topic, rows: Item[]) {
+      const { checked, changes } = topicSelection(items ?? [], `topic:${id}`)
       const selection = rows.filter(item => changes.some(change => change.leaf === item.leaf))
-      const disabled = search.filtering || !changes.length || !writable || busy || !!confirmation
+      const blocked = !checked && selection.some(item => item.needsVoiceInput)
+      const disabled = blocked || search.filtering || !changes.length || !writable || busy || !!confirmation
         || selection.some(item => !knownState(item) || (!canInstall && item.actual === 'absent' && !checked))
-      const action = search.filtering ? t('filtered') : !changes.length ? t('choose') : checked ? t('pause')
+      const action = search.filtering ? t('filtered') : blocked ? t('voiceRequired') : !changes.length ? t('choose') : checked ? t('pause')
         : selection.some(item => item.paused) ? t('resume') : t('startDefaults')
+      const description = !blocked && !search.filtering && changes.length ? `${action} (${changes.length})` : action
       return <label data-action={`${id}-master`}>
-        <span className="atlas-hint">{action}{!search.filtering && !!changes.length && ` (${changes.length})`}</span>
-        <Switch checked={checked} label={`${t(id)} · ${action}`} disabled={disabled}
+        <span className="atlas-hint">{description}</span>
+        <Switch checked={checked} label={`${t(id)} · ${description}`} disabled={disabled}
           onChange={() => { if (!disabled) void submit(changes) }} />
       </label>
     }
 
-    function section(id: Section) {
-      const leaves = id === 'scenes' ? scenarioOnly : groups[topicOwner(id)]
+    function section(id: Topic) {
+      const leaves = groups[`topic:${id}`]
       const rows = leaves.map(leaf => items?.find(item => item.leaf === leaf))
         .filter((item): item is Item => !!item && search.hits.has(item.leaf))
       if (!rows.length) return null
@@ -159,7 +166,7 @@ export function apply(ctx: ClientContext): void {
               onClick={() => setExpanded(current => ({ ...current, [id]: !current[id] }))}>
               <IconChevronDownOutlineRegular size={14} aria-hidden />{heading}
             </Button>}</h3>
-          {id !== 'scenes' && master(id, rows)}
+          {master(id, rows)}
         </div>
         <div className="atlas-group" id={listId} hidden={!visible}>{visible && rows.map(item => member(item, id))}</div>
       </section>
@@ -181,7 +188,6 @@ export function apply(ctx: ClientContext): void {
       {!items && !readFailed && <div role="status">{t('loading')}</div>}
       {items && <MemberSearch search={search} t={t} />}
       {topics.map(section)}
-      {section('scenes')}
       <Modal open={!!confirmation} title={`${t('review')} (${confirmation?.installs.length ?? 0})`}
         closeLabel={t('closeDialog')} onClose={cancel}
         footer={<>

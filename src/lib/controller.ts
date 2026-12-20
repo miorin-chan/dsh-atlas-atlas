@@ -113,15 +113,20 @@ function stage(ledger: Ledger, inventory: Record<Leaf, Inventory>, changes: Chan
 function failure(error: unknown): Failure {
   const message = error instanceof Error ? error.message : ''
   switch (message) {
-    case 'unverified': case 'conflict': case 'restart-required': case 'read-only': return message
+    case 'unverified': case 'conflict': case 'restart-required': case 'read-only': case 'voiceRequired': return message
     default: return 'failed'
   }
 }
 
-export function createController(store: Store, driver: Driver) {
+export function createController(store: Store, driver: Driver, voiceReady: () => boolean) {
   let tail = Promise.resolve()
   function serial(work: () => Promise<Result>): Promise<Result> {
-    const next = tail.then(work).catch(error => ({ error: failure(error), items: [] }))
+    const next = tail.then(work).then(result => {
+      // Service availability can change independently of the saved requests and bundle selection.
+      const voice = result.items.find(item => item.leaf === 'qwen')
+      if (voice && !voiceReady()) voice.needsVoiceInput = true
+      return result
+    }).catch(error => ({ error: failure(error), items: [] }))
     tail = next.then(() => {})
     return next
   }
@@ -145,6 +150,7 @@ export function createController(store: Store, driver: Driver) {
       const before = (await driver.read())[leaf]
       const action = plan(state, before)
       if (action === 'conflict' || action === 'unverified') throw new Error(action)
+      if (leaf === 'qwen' && action === 'start' && !voiceReady()) throw new Error('voiceRequired')
       if (action === 'install') {
         if (!confirmed.includes(packageName(leaf))) throw new Error('unverified')
         await driver.install(leaf)
@@ -168,6 +174,8 @@ export function createController(store: Store, driver: Driver) {
     const touched = new Set(input.action === 'retry' ? [input.leaf] : undo.map(c => c.leaf))
     const items = describe(ledger, inventory)
     const affected = items.filter(item => touched.has(item.leaf))
+    if (affected.some(item => item.leaf === 'qwen' && (item.status === 'install' || item.status === 'start')
+      && Object.values(item.requests).includes('run')) && !voiceReady()) return { error: 'voiceRequired', items: current }
     if (affected.some(item => item.status === 'conflict' || item.status === 'unverified')) {
       return { error: affected.some(item => item.status === 'conflict') ? 'conflict' : 'unverified', items: current }
     }
