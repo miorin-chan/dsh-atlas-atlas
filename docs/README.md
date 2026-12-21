@@ -123,7 +123,7 @@ Claude 风格 UI 皮肤只提供中英文，其他界面语言沿用英文资料
 
 ## 本地安装与开发检查
 
-从工作区根目录运行。预先准备管理卡、配置入口和持久未读会话的构建依赖、其余独立插件的运行文件、配套的 DSH 和 Chrome。
+从工作区根目录运行。预先准备管理卡、配置入口和未读呢，别急的构建依赖、其余独立插件的运行文件、配套的 DSH 和 Chrome。
 
 ```sh
 node tools/new-dsh-plugin/cli.mts --check plugins/dsh-atlas-atlas

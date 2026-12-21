@@ -445,14 +445,14 @@ export const MEMBER_CATALOG: Record<Leaf, Record<'title' | 'description', Record
   },
   "unread": {
     "title": {
-      "en": "Persistent unread",
-      "zh": "持久未读会话",
-      "ja": "未読セッション保持",
-      "de": "Dauerhaft ungelesen",
-      "es": "No leídos persistentes",
-      "fr": "Non lus persistants",
-      "pt": "Não lidas persistentes",
-      "ru": "Устойчивые непрочитанные"
+      "en": "Unread? No rush.",
+      "zh": "未读呢，别急",
+      "ja": "未読、急がないで",
+      "de": "Ungelesen? Nur keine Eile.",
+      "es": "¿No leído? Sin prisa.",
+      "fr": "Non lu ? Rien ne presse.",
+      "pt": "Não lido? Sem pressa.",
+      "ru": "Непрочитанное? Не спеши."
     },
     "description": {
       "en": "Persist unread session reminders across restarts and independently toggle read conditions: continuous stay, scrolling to the bottom after other conditions are met, and replying.",
