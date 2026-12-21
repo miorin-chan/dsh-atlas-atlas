@@ -1,5 +1,10 @@
 # Atlas Modular Improvement Plan
 
+> [!WARNING]
+> **Retired and archived (2026-12-21).** The Atlas central manager (`@miorin/dsh-atlas-atlas`), its nine-topic request ledger, and bundled Profile distribution have been retired after standalone Profile delivery and legacy migration verification passed.
+> To migrate: uninstall `@miorin/dsh-atlas-atlas` and install standalone [**@miorin/dsh-atlas-profile**](https://github.com/miorin-chan/dsh-atlas-profile) for Settings presets; existing independent plugins, local links, native switches, and saved preferences stay intact.
+> Use [**@miorin/dsh-atlas-universe**](https://github.com/miorin-chan/dsh-atlas-universe) for catalog discovery and version maintenance, and [**@miorin/dsh-atlas-dev**](https://github.com/miorin-chan/dsh-atlas-dev) for developer source switching and diagnostics.
+
 [中文](README.zh.md) · [Design](DESIGN.md) · [Development and verification](docs/README.md)
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep

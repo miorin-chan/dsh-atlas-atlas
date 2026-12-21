@@ -1,5 +1,10 @@
 # 模块模块化改良计划
 
+> [!WARNING]
+> **已退役并归档（2026-12-21）。** Atlas 总管理卡（`@miorin/dsh-atlas-atlas`）、九主题来源账本与随附 Profile 分发在完成独立交付与旧配置迁移验收后已正式退场。
+> 迁移方式：卸载 `@miorin/dsh-atlas-atlas` 并安装独立的 [**@miorin/dsh-atlas-profile**](https://github.com/miorin-chan/dsh-atlas-profile) 即可继续在设置中按体验配置；已安装的独立功能插件、本地链接、原生开关与偏好均原样保留。
+> 全系列发现与版本维护请使用 [**@miorin/dsh-atlas-universe**](https://github.com/miorin-chan/dsh-atlas-universe)，开发者换源与运行诊断请使用 [**@miorin/dsh-atlas-dev**](https://github.com/miorin-chan/dsh-atlas-dev)。
+
 [English](README.md) · [产品设计](DESIGN.md) · [开发与验证](docs/README.md)
 
 在 **插件 → 模块** 搜索独立插件，查看谁要求保留、谁要求运行，以及 DSH 当前的实际状态。

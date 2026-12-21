@@ -1,5 +1,9 @@
 # 模块模块化改良计划退役设计
 
+> [!NOTE]
+> **退役状态（2026-12-21）：已完成独立交付与旧配置迁移实机验收并归档至本地 `archive/plugins/dsh-atlas-atlas/`。**
+> 独立设置入口已由 `@miorin/dsh-atlas-profile` 独立承担（已移除旧 `managed` 路径），全系列发现与版本维护由 `@miorin/dsh-atlas-universe` 承担，开发者换源与诊断由 `@miorin/dsh-atlas-dev` 承担。
+
 2026-12-21 决定采用路线 A。
 用户通过独立的[配置模块化改良计划](../dsh-atlas-profile/DESIGN.md)按体验快速配置 DSH，通过原生插件管理器维护独立插件。
 **先验证独立 Profile 的安装与迁移，再退役总管理卡。** 现行版本的操作与限制见[使用说明](README.zh.md)，
