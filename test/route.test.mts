@@ -38,30 +38,36 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   apply({ inject: (_services: string[], run: (scope: object) => void) => run(scope) })
   assert.equal(route!.path, ROUTE)
   assert.deepEqual(route!.methods, ['GET', 'POST'])
-  assert.equal(ATLAS_REQUEST_PROTOCOL, 1)
+  assert.equal(ATLAS_REQUEST_PROTOCOL, 2)
   const url = `https://fixture.invalid${ROUTE}`
   async function request(init?: RequestInit) {
     const response = await route.fetch(new Request(url, init))
     assert.equal(response.headers.get('Cache-Control'), 'no-store')
     const data = await response.json()
-    assert.equal(data.protocol, 1)
+    assert.equal(data.protocol, ATLAS_REQUEST_PROTOCOL)
     return { status: response.status, data }
   }
   const post = (body: string, type = 'application/json') => request({ method: 'POST', body, headers: { 'Content-Type': type } })
-  const submit = (command: object) => post(JSON.stringify({ protocol: 1, ...command }))
+  const submit = (command: object) => post(JSON.stringify({ protocol: ATLAS_REQUEST_PROTOCOL, ...command }))
   const initial = await request()
   assert.equal(initial.status, 200)
-  const voice = [{ leaf: 'qwen', owner: 'topic:voice', demand: 'run', revision: 0 }]
-  const missing = await submit({ action: 'apply', changes: voice, installs: ['@miorin/dsh-qwen3-asr'] })
-  assert.equal(missing.data.error, 'voiceRequired')
+  assert.deepEqual(initial.data.items.filter(item => item.needsVoiceInput).map(item => item.leaf), ['qwen'])
+  const voice = [{ leaf: 'qwen', owner: 'scenario:habits', demand: 'run', revision: 0 }]
+  for (const action of ['preview', 'apply']) {
+    const missing = await submit({ action, changes: voice, installs: ['@miorin/dsh-qwen3-asr'] })
+    assert.equal(missing.status, 409)
+    assert.equal(missing.data.error, 'voiceRequired')
+    assert.deepEqual(missing.data.items, initial.data.items)
+    assert.equal(missing.data.undo, undefined)
+  }
   const changes = [{ leaf: 'acp', owner: 'topic:runtime', demand: 'run', revision: 0 }]
   const applyCommand = { action: 'apply', changes, installs: [name] }
-  const invalid = { status: 400, data: { protocol: 1, items: [], error: 'invalid' } }
-  for (const protocol of [undefined, null, false, 0, 2, '1', { protocol: 1 }]) {
+  const invalid = { status: 400, data: { protocol: 2, items: [], error: 'invalid' } }
+  for (const protocol of [undefined, null, false, 0, 1, 3, '2', { protocol: 2 }]) {
     assert.deepEqual(await post(JSON.stringify({ ...applyCommand, protocol })), invalid)
   }
-  assert.deepEqual(await post(JSON.stringify({ ...applyCommand, protocol: 1 }), 'text/plain'), invalid)
-  for (const body of ['{', 'null', '[]', ' '.repeat(17000), '{"protocol":1,"action":"remove"}']) {
+  assert.deepEqual(await post(JSON.stringify({ ...applyCommand, protocol: 2 }), 'text/plain'), invalid)
+  for (const body of ['{', 'null', '[]', ' '.repeat(17000), '{"protocol":2,"action":"remove"}']) {
     assert.deepEqual(await post(body), invalid)
   }
   assert.equal((await submit({ action: 'preview', changes })).status, 200)
@@ -84,7 +90,7 @@ test('owner route validates JSON and resolves only the approved catalog entry ag
   assert.equal(retry.data.error, 'restart-required')
   assert.equal(calls.length, 2)
   writeFileSync(ledger, '{')
-  assert.deepEqual(await request(), { status: 409, data: { protocol: 1, items: [], error: 'unverified' } })
+  assert.deepEqual(await request(), { status: 409, data: { protocol: 2, items: [], error: 'unverified' } })
 })
 
 test('native management activity invalidates confirmations even when the bundle looks unchanged', async t => {
@@ -110,14 +116,14 @@ test('native management activity invalidates confirmations even when the bundle 
   }
   apply({ inject: (_services: string[], run: (scope: object) => void) => run(scope) })
   const post = async (command: object) => (await route.fetch(new Request(`https://fixture.invalid${ROUTE}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocol: 1, ...command }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ protocol: ATLAS_REQUEST_PROTOCOL, ...command }),
   }))).json()
   const preview = async () => (await post({ action: 'cleanup' })).cleanup
   assert.equal((await preview()).rows[0].reason, 'requested')
   await post({ action: 'apply', changes: [{ leaf: 'quick', owner: 'user', demand: 'release', revision: 1 }] })
   const { token } = await preview()
-  assert.deepEqual(await post({ protocol: 2, action: 'remove', token, leaves: ['quick'] }),
-    { protocol: 1, error: 'invalid', items: [] })
+  assert.deepEqual(await post({ protocol: 1, action: 'remove', token, leaves: ['quick'] }),
+    { protocol: 2, error: 'invalid', items: [] })
   assert.equal(calls, 0)
   const change = { id: 'first', reason: 'bundle', target: name }
   notify!({ ...change, phase: 'started' })

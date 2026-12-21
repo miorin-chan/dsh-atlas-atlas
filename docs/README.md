@@ -25,17 +25,26 @@
 ## 来源管理
 
 [宿主](../src/host/index.ts)在当前配置档注册仅所有者可访问的 `/api/dsh-atlas-requests`。
-管理卡 0.2.11 和场景设置 0.1.4 使用[协议版本 1](../src/lib/requests.ts)。
-每个 POST 请求和所有 GET、POST 响应（含错误）都在 JSON 顶层携带数值 `protocol: 1`。
-宿主在进入控制器前拒绝缺少版本或版本不符的 POST，返回 HTTP 400 和 `{"protocol":1,"items":[],"error":"invalid"}`。
+管理卡 0.2.12 和场景设置 0.1.5 使用[协议版本 2](../src/lib/requests.ts)。
+每个 POST 请求和所有 GET、POST 响应（含错误）都在 JSON 顶层携带数值 `protocol: 2`。
+宿主在进入控制器前拒绝缺少版本或版本不符的 POST，返回 HTTP 400 和 `{"protocol":2,"items":[],"error":"invalid"}`。
 管理卡客户端也会核对响应版本，拒绝用不兼容的快照刷新状态或据此应用预览。
 旧聚合接口不参与协商。
 
-协议 1 沿用 `scenario:focus` 和 `scenario:background`，新增 `scenario:projects`、`scenario:files` 和 `scenario:habits`。
+协议 2 沿用五个设置来源和版本 1 的存储格式，读取旧记录时不自动新增请求。
 控制器按 `groups` 同时核对新请求、已保存的请求和撤回后保留的修订。
-五个来源共涉及 32 个独立成员。`scenario:focus` 下的 `collapsed` 沿用原有修订和请求，单独显示为「启动布局」。
-设置页批选「快速找回会话」时跳过它。
-`scenario:background` 在 `jobs` 和 `counts` 后增加 `activity`，读取旧记录时不会自动新增请求或安装中控台。
+`scenario:focus` 下的 `collapsed` 单独显示为「启动布局」，设置页批选「快速找回会话」时跳过它。
+`scenario:projects`、`scenario:files` 和 `scenario:background` 保留各自的成员。
+
+`scenario:habits` 增加 20 个此前只能从管理卡选择的成员，另可独立请求 `quick`、`activity` 和 `jobs`。
+这三项分别与找回会话或后台场景共用安装，按来源单独记录修订。
+五个来源合计可请求 52 个不同成员。
+`swap`、`reload` 只提供管理入口，任何设置来源提交这两项都会被拒绝。
+
+原生语音输入服务不可用时，`qwen` 条目标记 `needsVoiceInput: true`。
+需要安装并启动或直接启动识别服务时，预览和应用均返回 HTTP 409 和 `voiceRequired`，整批请求都不写入。
+若在安装后、启动前失去服务，宿主保留已写入的请求和停用的安装，返回反向更改与失败进度，等待用户重试。
+单独运行 `dictation` 或由用户仅保留 `qwen` 安装均不要求语音输入服务。
 
 GET 返回实际状态和各来源的请求，首次识别直装成员时按原状记录用户请求。
 POST 接受预览、应用、单项重试、取消后续步骤、继续批次，以及版本对齐和显式清理各自的预览与确认。

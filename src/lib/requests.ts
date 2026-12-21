@@ -1,7 +1,7 @@
 import type { Topic } from './atlas.js'
 
 export const ROUTE = '/api/dsh-atlas-requests'
-export const ATLAS_REQUEST_PROTOCOL = 1
+export const ATLAS_REQUEST_PROTOCOL = 2
 
 export function hasRequestProtocol(value: unknown): value is { protocol: typeof ATLAS_REQUEST_PROTOCOL } {
   return typeof value === 'object' && value !== null && 'protocol' in value && value.protocol === ATLAS_REQUEST_PROTOCOL
@@ -21,13 +21,17 @@ export const groups = {
   'topic:mobile': ['swipe', 'clearance', 'mobileFocus'],
   'topic:runtime': ['acp', 'byo'],
   'topic:voice': ['qwen', 'dictation'],
-  // Protocol 1 keeps the startup layout choice under its original owner, separate from the Settings bulk selection.
+  // The startup layout choice retains its original owner, separate from the Settings bulk selection.
   'scenario:focus': ['collapsed', 'quick', 'history', 'counts'],
   'scenario:background': ['jobs', 'counts', 'activity'],
   'scenario:projects': ['badge', 'workspaceLabel', 'views'],
   'scenario:files': ['preview', 'atelier'],
   'scenario:habits': ['drafts', 'notes', 'caesura', 'watched', 'sounds', 'queue', 'rewind', 'translate', 'agentPreset',
-    'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive'],
+    'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive',
+    'archive', 'afterArchive', 'approvals', 'questions', 'whale', 'unread', 'mobileFocus', 'mention', 'distill', 'iceberg',
+    'modelPresets', 'acp', 'byo', 'qwen', 'dictation', 'panel', 'entry', 'tabOrder', 'pluginSearch', 'audit',
+    // Composite choices can keep these members running independently of a scene.
+    'activity', 'jobs', 'quick'],
 } as const satisfies Record<`topic:${Topic}` | `scenario:${string}`, readonly Leaf[]>
 export const catalog = {
   acp: 'dsh-acp-agents', byo: 'dsh-byo-service-hosts', collapsed: 'dsh-subtle-sidebar',

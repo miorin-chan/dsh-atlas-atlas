@@ -7,7 +7,7 @@ import { createController, type Inventory, type Driver } from '../lib/controller
 import { profileStore } from '../lib/store.js'
 import { catalog, defaults, groups, topicSelection, type Change, type Leaf, type Result, type TopicOwner } from '../lib/requests.js'
 
-const focus = 'scenario:focus', background = 'scenario:background'
+const focus = 'scenario:focus', background = 'scenario:background', habits = 'scenario:habits'
 const run = (leaf: Leaf, owner: Change['owner'], revision = 0): Change => ({ leaf, owner, demand: 'run', revision })
 const names = (leaves: readonly Leaf[]) => leaves.map(leaf => `@miorin/${catalog[leaf]}`)
 const item = (result: Result, leaf: Leaf = 'counts') => result.items.find(row => row.leaf === leaf)!
@@ -52,13 +52,16 @@ test('a missing voice service blocks only recognition, including after preview, 
   assert.deepEqual(f.writes, ['install dictation', 'true dictation', 'install qwen', 'true qwen'])
 })
 
-test('losing voice input after installation leaves Qwen stopped until an explicit retry', async t => {
+test('losing voice input after a Settings installation leaves Qwen stopped until an explicit retry', async t => {
   let ready = true
   const f = fixture(t, () => ready)
   const install = f.driver.install
   f.driver.install = async leaf => { await install(leaf); ready = false }
-  const failed = await f.apply([run('qwen', 'topic:voice')], names(['qwen']))
+  const failed = await f.apply([run('qwen', habits)], names(['qwen']))
   assert.equal(failed.error, 'voiceRequired')
+  assert.deepEqual(failed.undo, [{ leaf: 'qwen', owner: habits, demand: 'release', revision: 1 }])
+  assert.equal(item(failed, 'qwen').needsVoiceInput, true)
+  assert.deepEqual(item(failed, 'qwen').requests, { [habits]: 'run' })
   assert.equal(item(failed, 'qwen').status, 'start')
   const host = f.restart()
   const retry = { action: 'retry', leaf: 'qwen' }
@@ -92,7 +95,7 @@ test('the original two owners including startup layout still support preview, co
   assert.ok(f.inventory.counts)
 })
 
-test('new Settings sources round-trip alongside protocol 1 startup and background choices', async t => {
+test('protocol 2 Settings requests round-trip alongside existing startup and background choices', async t => {
   const f = fixture(t)
   const file = join(f.dir, 'atlas-requests.json')
   const legacy = {
@@ -107,7 +110,9 @@ test('new Settings sources round-trip alongside protocol 1 startup and backgroun
     'scenario:projects': ['badge', 'workspaceLabel', 'views'],
     'scenario:files': ['preview', 'atelier'],
     'scenario:habits': ['drafts', 'notes', 'caesura', 'watched', 'sounds', 'queue', 'rewind', 'translate', 'agentPreset',
-      'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive'],
+      'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive',
+      'archive', 'afterArchive', 'approvals', 'questions', 'whale', 'unread', 'mobileFocus', 'mention', 'distill', 'iceberg',
+      'modelPresets', 'acp', 'byo', 'qwen', 'dictation', 'panel', 'entry', 'tabOrder', 'pluginSearch', 'audit', 'activity', 'jobs', 'quick'],
   } as const
   const changes = (Object.keys(additions) as (keyof typeof additions)[]).flatMap(owner => {
     assert.deepEqual(groups[owner], additions[owner])
@@ -135,11 +140,35 @@ test('new Settings sources round-trip alongside protocol 1 startup and backgroun
   assert.deepEqual({ collapsed: leaves.collapsed, counts: leaves.counts }, legacy)
 })
 
+test('shared Settings choices keep independent revisions and do not stop a scene when withdrawn', async t => {
+  const f = fixture(t)
+  const shared = [run('quick', focus), run('activity', background), run('jobs', background)]
+  const packages = names(shared.map(change => change.leaf))
+  const choices = shared.map(({ leaf }) => run(leaf, habits))
+  const changes = [...shared, ...choices]
+  const preview = await f.host.submit({ action: 'preview', changes })
+  assert.deepEqual(preview.installs, packages)
+  const saved = await f.apply(changes, packages)
+  assert.equal(saved.undo?.length, 6)
+  const host = f.restart()
+  const withdraw = { action: 'apply', changes: saved.undo!.filter(change => change.owner === habits) }
+  const result = await host.submit(withdraw)
+  assert.equal(result.error, undefined)
+  for (const { leaf, owner } of shared) {
+    assert.equal(item(result, leaf).actual, 'running')
+    assert.deepEqual(item(result, leaf).requests, { [owner]: 'run' })
+    assert.deepEqual(item(result, leaf).revisions, { [owner]: 1, [habits]: 2 })
+  }
+  assert.equal((await host.submit(withdraw)).error, 'stale')
+  assert.deepEqual(f.writes, shared.flatMap(({ leaf }) => [`install ${leaf}`, `true ${leaf}`]))
+})
+
 test('foreign Settings requests and released revisions fail before any write', async t => {
   const f = fixture(t)
   const file = join(f.dir, 'atlas-requests.json')
   for (const { leaf, owner } of [run('preview', 'scenario:projects'), run('badge', 'scenario:files'),
-    run('collapsed', 'scenario:habits'), run('aggressive', focus)]) {
+    run('collapsed', habits), run('aggressive', focus), run('swap', habits), run('reload', habits),
+    run('quick', background), run('activity', focus), run('jobs', focus)]) {
     const changes = [run('jobs', background), run(leaf, owner)]
     for (const action of ['preview', 'apply']) assert.equal((await f.host.submit({ action, changes })).error, 'invalid')
     for (const requests of [{ [owner]: 'run' }, {}]) {
@@ -274,15 +303,15 @@ test('every topic and scenario can coexist across restart and withdraw without d
   const required = names(Object.keys(catalog) as Leaf[])
   const first = await f.apply(all, required)
   assert.equal(first.error, undefined)
-  assert.equal(first.undo?.length, 87)
+  assert.equal(first.undo?.length, 110)
   assert.equal(first.items.filter(row => row.actual === 'running').length, 54)
   assert.equal(f.writes.length, 108)
   const host = f.restart()
   const pause = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(first.items, key).changes)
   const shared = new Set(owners.filter(owner => owner.startsWith('scenario:')).flatMap(owner => groups[owner]))
   const standalone = first.items.filter(row => !shared.has(row.leaf)).map(row => row.leaf)
-  assert.equal(shared.size, 32)
-  assert.equal(standalone.length, 22)
+  assert.equal(shared.size, 52)
+  assert.deepEqual(standalone, ['swap', 'reload'])
   const release = { action: 'apply', changes: pause, stops: standalone } as const
   assert.equal((await host.submit({ ...release, stops: standalone.slice(1) })).error, 'confirmation')
   assert.equal(f.writes.length, 108)

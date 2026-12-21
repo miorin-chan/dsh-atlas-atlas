@@ -112,11 +112,12 @@ function plan({ requests, observed }: RecordState, actual: Inventory): Status {
   if (wanted !== actual.active) return wanted ? 'start' : 'stop'
   return demands.length ? 'satisfied' : 'cleanup-candidate'
 }
-function describe(ledger: Ledger, inventory: Record<Leaf, Inventory>): Item[] {
+function describe(ledger: Ledger, inventory: Record<Leaf, Inventory>, voiceReady: boolean): Item[] {
   return leaves.map(leaf => {
     const actual = inventory[leaf]
     const state = ledger[leaf] ?? initial(actual)
     return { leaf, packageName: packageName(leaf), requests: state.requests, revisions: state.revisions, paused: state.paused,
+      ...(leaf === 'qwen' && !voiceReady && { needsVoiceInput: true as const }),
       actual: !actual || typeof actual === 'string' ? 'absent' : actual.active && !actual.incompatible ? 'running' : 'stopped', status: plan(state, actual) }
   })
 }
@@ -160,9 +161,7 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
   let tail = Promise.resolve()
   const readers = new Set<(result: Result) => void>()
   function resultOf({ leaves, batches }: Saved, inventory: Run['inventory']): Result {
-    const items = describe(leaves, inventory)
-    const voice = items.find(item => item.leaf === 'qwen')!
-    if (!voiceReady()) voice.needsVoiceInput = true
+    const items = describe(leaves, inventory, voiceReady())
     return { items, batches: batches.map(batch => {
       const result = visible(batch)
       // The registry recheck is visible as part of the step, but is not a native write checkpoint.
@@ -385,7 +384,8 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
     const inventory = await driver.read()
     const { saved } = load(inventory)
     const ledger = saved.leaves
-    const current = describe(structuredClone(ledger), inventory)
+    const voice = voiceReady()
+    const current = describe(structuredClone(ledger), inventory, voice)
     if (input.action === 'cleanup') {
       const { cleanup, approval } = reviewCleanup(saved, inventory, current, native, input.id)
       if (approval.work.size) {
@@ -426,14 +426,14 @@ export function createController(store: Store, driver: Driver, voiceReady: () =>
     if (!undo) return { error: 'stale', items: current }
     const touched = new Set(input.action === 'retry' ? [input.leaf] : resumed
       ? resumed.steps.filter(s => s.state !== 'done' && s.state !== 'blocked').map(s => s.leaf) : undo.map(c => c.leaf))
-    const { items } = resultOf(saved, inventory)
+    const items = describe(ledger, inventory, voice)
     const affected = [...touched].map(leaf => items.find(item => item.leaf === leaf)!)
     if (saved.batches.some(batch => batch.restartFrom === boot && batch.steps.some(s => touched.has(s.leaf)))) {
       return { error: 'restart-required', items: current }
     }
     if (resumed && !affected.length) return { error: 'stale', items: current }
-    if (affected.some(item => item.leaf === 'qwen' && (item.status === 'install' || item.status === 'start')
-      && Object.values(item.requests).includes('run')) && !voiceReady()) return { error: 'voiceRequired', items: current }
+    if (affected.some(item => item.needsVoiceInput && (item.status === 'install' || item.status === 'start')
+      && Object.values(item.requests).includes('run'))) return { error: 'voiceRequired', items: current }
     if (affected.some(item => item.status === 'conflict' || item.status === 'unverified')) {
       return { error: affected.some(item => item.status === 'conflict') ? 'conflict' : 'unverified', items: current }
     }
