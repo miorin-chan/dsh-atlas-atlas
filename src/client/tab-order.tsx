@@ -11,7 +11,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 type PanelProps = { usePanelInfo: (select: (panel: { activePanelId: string | null }) => boolean) => boolean }
 
 export const beforeInstalled: ReadonlyMap<string, number> = new Map([
-  ['dsh-plugin-search', -1000],
+  ['dsh-atlas-universe', -1100],
   ['dsh-atlas-atlas', -900],
   ['dsh-atlas-dev', -800],
 ])
