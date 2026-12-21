@@ -1,6 +1,6 @@
 {
   "name": "@miorin/dsh-atlas-atlas",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "license": "MIT",
   "description": "Manage independent plugins shared by Atlas topics and scenarios.",
   "type": "module",
@@ -88,7 +88,7 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@miorin/dsh-atlas-profile": "0.1.4"
+    "@miorin/dsh-atlas-profile": "0.1.5"
   },
   "repository": {
     "type": "git",

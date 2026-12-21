@@ -4,8 +4,9 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-The nine topics cover 54 independent plugins. You can also choose 32 of them in Settings.
-The unpublished manager 0.2.11 requires `@miorin/dsh-atlas-profile@0.1.4` for Settings.
+Settings shows all 54 plugins from the nine topics.
+You can select 52 directly. **Flipped sidebars** and **Local plugin reload** have links to their management options.
+The unpublished manager 0.2.12 requires `@miorin/dsh-atlas-profile@0.1.5` for Settings.
 Install only the manager. It supplies the matching Settings plugin.
 Reload open windows after updating. This pair is incompatible with older aggregate bundles.
 See the [isolated checks](docs/README.md#本地安装与开发检查) to try the pair in a disposable profile.
@@ -71,9 +72,13 @@ Resuming a paused topic keeps your choices and asks before reinstalling missing 
 
 Open **Settings → Atlas** to find sessions quickly, switch between projects,
 review files and changes, or work in the background.
-Adjust individual choices under **Work habits**, review the effects, then apply.
+Search for a task or browse **Customize how you work**, review your changes, then apply.
+**Miscellaneous** includes **Peak clock**, **Resonance mode** and the two management links.
+
 **Find sessions quickly** and **Work in the background** share the session counter with List.
 The background selection also uses **Activity hub** to display jobs from **Background jobs sidebar**.
+If you also select background jobs under **Tasks and reminders**, the manager lists two sources.
+Withdrawing either request leaves the other in place.
 
 Choosing a scenario leaves your startup layout unchanged.
 When you select **Collapse on launch** in Settings, the manager lists **Startup layout**
