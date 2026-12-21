@@ -167,7 +167,7 @@ test('foreign Settings requests and released revisions fail before any write', a
   const f = fixture(t)
   const file = join(f.dir, 'atlas-requests.json')
   for (const { leaf, owner } of [run('preview', 'scenario:projects'), run('badge', 'scenario:files'),
-    run('collapsed', habits), run('aggressive', focus), run('swap', habits), run('reload', habits),
+    run('collapsed', habits), run('aggressive', focus), run('swap', habits),
     run('quick', background), run('activity', focus), run('jobs', focus)]) {
     const changes = [run('jobs', background), run(leaf, owner)]
     for (const action of ['preview', 'apply']) assert.equal((await f.host.submit({ action, changes })).error, 'invalid')
@@ -267,14 +267,14 @@ test('pausing the runtime theme remembers only chosen members across restart and
 
 test('all nine topics partition the independent packages and only request their explicit defaults', async t => {
   const leaves = Object.values(catalog)
-  assert.equal(new Set(leaves).size, 54)
+  assert.equal(new Set(leaves).size, 53)
   assert.ok(leaves.every(id => !id.startsWith('dsh-atlas-')))
   const topics = Object.keys(defaults) as TopicOwner[]
   const members = topics.flatMap(owner => groups[owner])
   assert.deepEqual([...members].sort(), Object.keys(catalog).sort())
   const optional = new Set<Leaf>(['iceberg', 'whale', 'resonance', 'skin', 'brand', 'collapsed', 'swap', 'hideAccount',
     'acp', 'byo', 'qwen'])
-  assert.deepEqual(topics.map(owner => groups[owner].length), [6, 14, 10, 3, 8, 6, 3, 2, 2])
+  assert.deepEqual(topics.map(owner => groups[owner].length), [6, 14, 10, 3, 8, 5, 3, 2, 2])
   assert.equal(groups['topic:visual'].at(-1), 'collapsed')
   const f = fixture(t)
   const { items } = await f.host.snapshot()
@@ -303,25 +303,25 @@ test('every topic and scenario can coexist across restart and withdraw without d
   const required = names(Object.keys(catalog) as Leaf[])
   const first = await f.apply(all, required)
   assert.equal(first.error, undefined)
-  assert.equal(first.undo?.length, 110)
-  assert.equal(first.items.filter(row => row.actual === 'running').length, 54)
-  assert.equal(f.writes.length, 108)
+  assert.equal(first.undo?.length, 109)
+  assert.equal(first.items.filter(row => row.actual === 'running').length, 53)
+  assert.equal(f.writes.length, 106)
   const host = f.restart()
   const pause = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(first.items, key).changes)
   const shared = new Set(owners.filter(owner => owner.startsWith('scenario:')).flatMap(owner => groups[owner]))
   const standalone = first.items.filter(row => !shared.has(row.leaf)).map(row => row.leaf)
   assert.equal(shared.size, 52)
-  assert.deepEqual(standalone, ['swap', 'reload'])
+  assert.deepEqual(standalone, ['swap'])
   const release = { action: 'apply', changes: pause, stops: standalone } as const
   assert.equal((await host.submit({ ...release, stops: standalone.slice(1) })).error, 'confirmation')
-  assert.equal(f.writes.length, 108)
+  assert.equal(f.writes.length, 106)
   const held = await host.submit(release)
-  assert.equal(held.items.filter(row => row.paused).length, 54)
+  assert.equal(held.items.filter(row => row.paused).length, 53)
   assert.deepEqual(new Set(held.items.filter(row => row.actual === 'running').map(row => row.leaf)), shared)
   const resume = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(held.items, key).changes)
   const resumed = await host.submit({ action: 'apply', changes: resume })
   assert.ok(resumed.items.every(row => row.actual === 'running' && !row.paused))
-  assert.equal(f.writes.length, 108 + standalone.length * 2)
+  assert.equal(f.writes.length, 106 + standalone.length * 2)
 })
 
 test('both withdrawal orders keep startup layout and the full background selection until the last requester leaves', async t => {
@@ -600,6 +600,32 @@ test('malformed, overlapping and unknown journal entries never authorize operati
     assert.equal(readFileSync(file, 'utf8'), damaged)
   }
   assert.deepEqual(f.writes, ['install counts', 'true counts'])
+})
+
+test('requests left by the retired local reload member are dropped without touching other members', async t => {
+  const f = fixture(t)
+  await f.apply([run('counts', focus)], names(['counts']))
+  const file = join(f.dir, 'atlas-requests.json')
+  const data = JSON.parse(readFileSync(file, 'utf8'))
+  const reload = { observed: { source: 'direct', active: true, rowDisabled: false }, requests: { 'topic:plugin': 'run' },
+    revisions: { user: 2, 'topic:plugin': 1 } }
+  const batch = { id: '1'.repeat(36), state: 'cancelled', steps: [{ leaf: 'reload', state: 'pending' }] }
+  writeFileSync(file, JSON.stringify({ ...data, leaves: { ...data.leaves, reload }, batches: [batch] }))
+  const host = f.restart()
+  const result = await host.snapshot()
+  assert.equal(result.error, undefined)
+  assert.deepEqual(result.batches, [])
+  assert.deepEqual(item(result).requests, { [focus]: 'run' })
+  assert.ok(result.items.every(row => row.packageName !== '@miorin/dsh-local-plugin-reload'))
+  const next = await host.submit({ action: 'apply', changes: [run('jobs', background)], installs: names(['jobs']) })
+  assert.equal(next.error, undefined)
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8')).leaves).sort(), ['counts', 'jobs'])
+  assert.equal((await host.submit({ action: 'apply', changes: [{ ...run('jobs', background, 1), leaf: 'reload' }] })).error, 'invalid')
+  // Only the retired member is dropped. Any other unknown member still protects the file.
+  const damaged = JSON.stringify({ ...data, leaves: { ...data.leaves, reload, reloaded: reload } })
+  writeFileSync(file, damaged)
+  assert.equal((await f.restart().snapshot()).error, 'unverified')
+  assert.equal(readFileSync(file, 'utf8'), damaged)
 })
 
 test('unknown owners, unrelated members, duplicate edits, invalid revisions and damaged data fail closed', async t => {

@@ -37,7 +37,7 @@ test('one full host inventory resolves all members, including the distinct quick
   const { calls, driver } = fixture([direct], [active])
   const { quick, ...missing } = await driver.read()
   assert.deepEqual(calls, [['bundles'], ['plugins']])
-  assert.equal(Object.keys(missing).length, 53)
+  assert.equal(Object.keys(missing).length, 52)
   assert.ok(Object.values(missing).every(value => value === null))
   assert.ok(quick && typeof quick === 'object')
   assert.equal(quick.active, true)

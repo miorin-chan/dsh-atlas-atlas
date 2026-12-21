@@ -17,7 +17,7 @@ export const groups = {
   'topic:list': [...listDefaults, 'whale'],
   'topic:continuity': [...continuityDefaults, 'resonance'],
   'topic:visual': ['skin', 'brand', 'aggressive', 'swap', 'clock', 'hideAccount', 'quiet', 'collapsed'],
-  'topic:plugin': ['panel', 'entry', 'tabOrder', 'pluginSearch', 'reload', 'audit'],
+  'topic:plugin': ['panel', 'entry', 'tabOrder', 'pluginSearch', 'audit'],
   'topic:mobile': ['swipe', 'clearance', 'mobileFocus'],
   'topic:runtime': ['acp', 'byo'],
   'topic:voice': ['qwen', 'dictation'],
@@ -51,7 +51,7 @@ export const catalog = {
   skin: 'dsh-claudelike-ui', brand: 'dsh-sidebar-brand', aggressive: 'dsh-aggressive-sidebar',
   swap: 'dsh-sidebar-shortcut-swap', clock: 'dsh-peak-clock', hideAccount: 'dsh-hide-signed-in-card',
   quiet: 'dsh-quiet-context-menu', panel: 'dsh-plugin-panel-toggle', entry: 'dsh-plugin-entry',
-  tabOrder: 'dsh-plugin-tab-order', pluginSearch: 'dsh-plugin-search', reload: 'dsh-local-plugin-reload',
+  tabOrder: 'dsh-plugin-tab-order', pluginSearch: 'dsh-plugin-search',
   audit: 'dsh-plugin-security-audit', swipe: 'dsh-swipe-back', clearance: 'dsh-ios-top-clearance',
   mobileFocus: 'dsh-mobile-composer-focus', qwen: 'dsh-qwen3-asr', dictation: 'dsh-dictation-refine',
 } as const

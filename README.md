@@ -4,8 +4,8 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-Settings shows all 54 plugins from the nine topics.
-You can select 52 directly. **Flipped sidebars** and **Local plugin reload** have links to their management options.
+Settings shows all 53 plugins from the nine topics.
+You can select 52 directly. **Flipped sidebars** has a link to its management options.
 The unpublished manager 0.2.12 requires `@miorin/dsh-atlas-profile@0.1.5` for Settings.
 Install only the manager. It supplies the matching Settings plugin.
 Reload open windows after updating. This pair is incompatible with older aggregate bundles.

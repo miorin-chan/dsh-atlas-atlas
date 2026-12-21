@@ -1037,28 +1037,6 @@ export const MEMBER_CATALOG: Record<Leaf, Record<'title' | 'description', Record
       "ru": "В разделе «Плагины → Поиск» ищите плагины и компоненты пакетов по названию, идентификатору или описанию."
     }
   },
-  "reload": {
-    "title": {
-      "en": "Local plugin reload",
-      "zh": "本地插件重载",
-      "ja": "ローカルプラグインの再インストール",
-      "de": "Lokale Plugins neu installieren",
-      "es": "Reinstalación de complementos locales",
-      "fr": "Réinstallation des extensions locales",
-      "pt": "Reinstalação de plugins locais",
-      "ru": "Переустановка локальных плагинов"
-    },
-    "description": {
-      "en": "Marks local plugins and reinstalls them from their original source.",
-      "zh": "标记本地插件，并在详情页编辑来源地址后卸载重装。",
-      "ja": "ローカルプラグインを識別し、元の場所から再インストールできます。",
-      "de": "Kennzeichnet lokale Plugins und installiert sie aus ihrer ursprünglichen Quelle neu.",
-      "es": "Identifica complementos locales y permite reinstalarlos desde su fuente original.",
-      "fr": "Identifie les extensions locales et permet de les réinstaller depuis leur source d’origine.",
-      "pt": "Identifica plugins locais e permite reinstalá-los a partir da origem.",
-      "ru": "Отмечает локальные плагины и позволяет переустановить их из исходного расположения."
-    }
-  },
   "audit": {
     "title": {
       "en": "Plugin security audit",

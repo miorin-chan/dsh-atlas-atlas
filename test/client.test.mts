@@ -180,7 +180,7 @@ test('topic order and disclosures keep shared members on one row while showing a
       assert.ok(button(leaf, topic).props['aria-label'].includes(LABELS.zh[`${topic}Name`]))
     }
   }
-  assert.equal(leaves().length, 54)
+  assert.equal(leaves().length, 53)
   assert.deepEqual(leaves(), topics.flatMap(topic => [...groups[`topic:${topic}`]]))
   assert.deepEqual(leaves().sort(), Object.keys(catalog).sort())
   const summary = row('counts').findByProps({ 'data-sources': '' }).children.join('')
@@ -244,7 +244,7 @@ for (const [id, shared] of [['workspace', 'quick'], ['visual', 'collapsed'], ['l
   })
 }
 
-const defaultCounts = { workspace: 5, session: 14, list: 9, continuity: 2, visual: 3, plugin: 6, mobile: 3, runtime: 0, voice: 1 }
+const defaultCounts = { workspace: 5, session: 14, list: 9, continuity: 2, visual: 3, plugin: 5, mobile: 3, runtime: 0, voice: 1 }
 const sharedDefaults: Partial<Record<Topic, Leaf>> = { list: 'counts', session: 'history', workspace: 'quick' }
 for (const id of topics) test(`${id} master respects defaults and only installs missing members after confirmation`, async t => {
   const owner = `topic:${id}` as const
