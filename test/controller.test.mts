@@ -52,6 +52,27 @@ test('a missing voice service blocks only recognition, including after preview, 
   assert.deepEqual(f.writes, ['install dictation', 'true dictation', 'install qwen', 'true qwen'])
 })
 
+test('any combination of voice members can run with only recognition requiring native voice input', async t => {
+  const voice = groups['topic:voice']
+  assert.deepEqual(voice, ['qwen', 'dictation', 'glossary'])
+  for (let mask = 0; mask < 8; mask++) {
+    const chosen = voice.filter((_, index) => mask & (1 << index))
+    const f = fixture(t, () => chosen.includes('qwen'))
+    const saved = chosen.length ? await f.apply(chosen.map(leaf => run(leaf, habits)), names(chosen)) : await f.host.snapshot()
+    assert.equal(saved.error, undefined)
+    assert.deepEqual(voice.filter(key => item(saved, key).actual === 'running'), chosen)
+    assert.deepEqual(voice.filter(key => f.inventory[key] !== null), chosen)
+    if (!chosen.includes('glossary')) continue
+    const shared = await f.apply([run('glossary', 'topic:voice')])
+    const pause = topicSelection(shared.items, 'topic:voice').changes
+    assert.deepEqual(pause.map(c => c.leaf), ['glossary'])
+    assert.equal(item(await f.apply(pause), 'glossary').actual, 'running')
+    const stopped = await f.apply([{ ...run('glossary', habits, 1), demand: 'release' }])
+    assert.equal(item(stopped, 'glossary').actual, 'stopped')
+    assert.deepEqual(voice.filter(key => item(stopped, key).actual === 'running'), chosen.filter(key => key !== 'glossary'))
+  }
+})
+
 test('losing voice input after a Settings installation leaves Qwen stopped until an explicit retry', async t => {
   let ready = true
   const f = fixture(t, () => ready)
@@ -112,7 +133,7 @@ test('protocol 2 Settings requests round-trip alongside existing startup and bac
     'scenario:habits': ['drafts', 'notes', 'caesura', 'watched', 'sounds', 'queue', 'rewind', 'translate', 'agentPreset',
       'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive',
       'archive', 'afterArchive', 'approvals', 'questions', 'whale', 'unread', 'mobileFocus', 'mention', 'distill', 'iceberg',
-      'modelPresets', 'acp', 'byo', 'qwen', 'dictation', 'panel', 'entry', 'tabOrder', 'pluginSearch', 'audit', 'activity', 'jobs', 'quick'],
+      'modelPresets', 'acp', 'byo', 'qwen', 'dictation', 'glossary', 'panel', 'entry', 'tabOrder', 'pluginSearch', 'audit', 'activity', 'jobs', 'quick'],
   } as const
   const changes = (Object.keys(additions) as (keyof typeof additions)[]).flatMap(owner => {
     assert.deepEqual(groups[owner], additions[owner])
@@ -267,14 +288,14 @@ test('pausing the runtime theme remembers only chosen members across restart and
 
 test('all nine topics partition the independent packages and only request their explicit defaults', async t => {
   const leaves = Object.values(catalog)
-  assert.equal(new Set(leaves).size, 53)
+  assert.equal(new Set(leaves).size, 54)
   assert.ok(leaves.every(id => !id.startsWith('dsh-atlas-')))
   const topics = Object.keys(defaults) as TopicOwner[]
   const members = topics.flatMap(owner => groups[owner])
   assert.deepEqual([...members].sort(), Object.keys(catalog).sort())
   const optional = new Set<Leaf>(['iceberg', 'whale', 'resonance', 'skin', 'brand', 'collapsed', 'swap', 'hideAccount',
-    'acp', 'byo', 'qwen'])
-  assert.deepEqual(topics.map(owner => groups[owner].length), [6, 14, 10, 3, 8, 5, 3, 2, 2])
+    'acp', 'byo', 'qwen', 'glossary'])
+  assert.deepEqual(topics.map(owner => groups[owner].length), [6, 14, 10, 3, 8, 5, 3, 2, 3])
   assert.equal(groups['topic:visual'].at(-1), 'collapsed')
   const f = fixture(t)
   const { items } = await f.host.snapshot()
@@ -303,25 +324,25 @@ test('every topic and scenario can coexist across restart and withdraw without d
   const required = names(Object.keys(catalog) as Leaf[])
   const first = await f.apply(all, required)
   assert.equal(first.error, undefined)
-  assert.equal(first.undo?.length, 109)
-  assert.equal(first.items.filter(row => row.actual === 'running').length, 53)
-  assert.equal(f.writes.length, 106)
+  assert.equal(first.undo?.length, all.length)
+  assert.equal(first.items.filter(row => row.actual === 'running').length, required.length)
+  assert.equal(f.writes.length, required.length * 2)
   const host = f.restart()
   const pause = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(first.items, key).changes)
   const shared = new Set(owners.filter(owner => owner.startsWith('scenario:')).flatMap(owner => groups[owner]))
   const standalone = first.items.filter(row => !shared.has(row.leaf)).map(row => row.leaf)
-  assert.equal(shared.size, 52)
+  assert.equal(shared.size, 53)
   assert.deepEqual(standalone, ['swap'])
   const release = { action: 'apply', changes: pause, stops: standalone } as const
   assert.equal((await host.submit({ ...release, stops: standalone.slice(1) })).error, 'confirmation')
-  assert.equal(f.writes.length, 106)
+  assert.equal(f.writes.length, required.length * 2)
   const held = await host.submit(release)
-  assert.equal(held.items.filter(row => row.paused).length, 53)
+  assert.equal(held.items.filter(row => row.paused).length, required.length)
   assert.deepEqual(new Set(held.items.filter(row => row.actual === 'running').map(row => row.leaf)), shared)
   const resume = (Object.keys(defaults) as TopicOwner[]).flatMap(key => topicSelection(held.items, key).changes)
   const resumed = await host.submit({ action: 'apply', changes: resume })
   assert.ok(resumed.items.every(row => row.actual === 'running' && !row.paused))
-  assert.equal(f.writes.length, 106 + standalone.length * 2)
+  assert.equal(f.writes.length, (required.length + standalone.length) * 2)
 })
 
 test('both withdrawal orders keep startup layout and the full background selection until the last requester leaves', async t => {

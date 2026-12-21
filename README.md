@@ -4,8 +4,8 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-Settings shows all 53 plugins from the nine topics.
-You can select 52 directly. **Flipped sidebars** has a link to its management options.
+Settings shows all 54 plugins from the nine topics.
+You can select 53 directly. **Flipped sidebars** has a link to its management options.
 The unpublished manager 0.2.12 requires `@miorin/dsh-atlas-profile@0.1.5` for Settings.
 Install only the manager. It supplies the matching Settings plugin.
 Reload open windows after updating. This pair is incompatible with older aggregate bundles.
@@ -17,7 +17,11 @@ Expand any topic to pick individual members, or use its switch to start with its
 Workspace selects five members including the workspace switcher.
 Visual selects three. To collapse the left sidebar on startup, select **Subtle sidebar** at the end of Visual.
 Session selects all 14 members. List selects nine and leaves Whale post off until you choose it.
-Voice selects dictation refinement.
+Voice selects only **Dictation refinement** by default.
+It works with any speech engine.
+For local terminology suggestions on typed or pasted text, select **Draft glossary** alone.
+This works even with Voice input turned off.
+Sharing terms with a model requires a separate choice in Dictation refinement.
 To use Qwen3-ASR, first enable Voice input under **Plugins → Installed**.
 Choose Qwen3-ASR in Voice and prepare a model in the plugin's settings.
 Review the missing packages before installing.

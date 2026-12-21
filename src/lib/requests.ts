@@ -20,7 +20,7 @@ export const groups = {
   'topic:plugin': ['panel', 'entry', 'tabOrder', 'pluginSearch', 'audit'],
   'topic:mobile': ['swipe', 'clearance', 'mobileFocus'],
   'topic:runtime': ['acp', 'byo'],
-  'topic:voice': ['qwen', 'dictation'],
+  'topic:voice': ['qwen', 'dictation', 'glossary'],
   // The startup layout choice retains its original owner, separate from the Settings bulk selection.
   'scenario:focus': ['collapsed', 'quick', 'history', 'counts'],
   'scenario:background': ['jobs', 'counts', 'activity'],
@@ -29,7 +29,7 @@ export const groups = {
   'scenario:habits': ['drafts', 'notes', 'caesura', 'watched', 'sounds', 'queue', 'rewind', 'translate', 'agentPreset',
     'nextActions', 'preset', 'resonance', 'clock', 'quiet', 'swipe', 'clearance', 'brand', 'hideAccount', 'skin', 'autoPin', 'aggressive',
     'archive', 'afterArchive', 'approvals', 'questions', 'whale', 'unread', 'mobileFocus', 'mention', 'distill', 'iceberg',
-    'modelPresets', 'acp', 'byo', 'qwen', 'dictation', 'panel', 'entry', 'tabOrder', 'pluginSearch', 'audit',
+    'modelPresets', 'acp', 'byo', 'qwen', 'dictation', 'glossary', 'panel', 'entry', 'tabOrder', 'pluginSearch', 'audit',
     // Composite choices can keep these members running independently of a scene.
     'activity', 'jobs', 'quick'],
 } as const satisfies Record<`topic:${Topic}` | `scenario:${string}`, readonly Leaf[]>
@@ -54,6 +54,7 @@ export const catalog = {
   tabOrder: 'dsh-plugin-tab-order', pluginSearch: 'dsh-plugin-search',
   audit: 'dsh-plugin-security-audit', swipe: 'dsh-swipe-back', clearance: 'dsh-ios-top-clearance',
   mobileFocus: 'dsh-mobile-composer-focus', qwen: 'dsh-qwen3-asr', dictation: 'dsh-dictation-refine',
+  glossary: 'dsh-draft-glossary',
 } as const
 export type Leaf = keyof typeof catalog
 export type Owner = 'user' | keyof typeof groups

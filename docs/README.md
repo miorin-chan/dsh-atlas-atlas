@@ -36,15 +36,17 @@
 `scenario:focus` 下的 `collapsed` 单独显示为「启动布局」，设置页批选「快速找回会话」时跳过它。
 `scenario:projects`、`scenario:files` 和 `scenario:background` 保留各自的成员。
 
-`scenario:habits` 增加 20 个此前只能从管理卡选择的成员，另可独立请求 `quick`、`activity` 和 `jobs`。
+`scenario:habits` 支持独立请求语音主题的 `qwen`、`dictation` 和 `glossary`，也可请求 `quick`、`activity` 和 `jobs`。
 这三项分别与找回会话或后台场景共用安装，按来源单独记录修订。
-五个来源合计可请求 52 个不同成员。
+五个来源合计可请求 53 个不同成员。
 `swap` 只提供管理入口，任何设置来源提交这一项都会被拒绝。
 
 原生语音输入服务不可用时，`qwen` 条目标记 `needsVoiceInput: true`。
 需要安装并启动或直接启动识别服务时，预览和应用均返回 HTTP 409 和 `voiceRequired`，整批请求都不写入。
 若在安装后、启动前失去服务，宿主保留已写入的请求和停用的安装，返回反向更改与失败进度，等待用户重试。
-单独运行 `dictation` 或由用户仅保留 `qwen` 安装均不要求语音输入服务。
+启动 `dictation`、`glossary` 或仅保留 `qwen` 安装均不要求语音输入服务。
+三项使用独立包名，语音主题只默认请求 `dictation`。
+设置页和主题各自保留请求，模型和术语授权由源插件维护。
 
 GET 返回实际状态和各来源的请求，首次识别直装成员时按原状记录用户请求。
 POST 接受预览、应用、单项重试、取消后续步骤、继续批次，以及版本对齐和显式清理各自的预览与确认。

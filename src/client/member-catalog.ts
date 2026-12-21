@@ -1149,24 +1149,46 @@ export const MEMBER_CATALOG: Record<Leaf, Record<'title' | 'description', Record
   },
   "dictation": {
     "title": {
-      "en": "Dictation refine",
-      "zh": "口述整理",
-      "ja": "口述の整理",
-      "de": "Diktat-Verfeinerung",
-      "es": "Refinamiento de dictado",
-      "fr": "Affinage des dictées",
-      "pt": "Refinamento de ditado",
-      "ru": "Улучшение диктовки"
+      "en": "Dictation refinement",
+      "zh": "口述润色",
+      "ja": "口述の推敲",
+      "de": "Diktat überarbeiten",
+      "es": "Revisión del dictado",
+      "fr": "Révision de la dictée",
+      "pt": "Revisão do ditado",
+      "ru": "Правка диктовки"
     },
     "description": {
-      "en": "Refine dictation and drafts in the composer, correct misheard words in context and undo changes.",
-      "zh": "在输入框里润色听写和草稿，按语境纠正误听，改动可撤销。",
-      "ja": "入力欄で音声入力や下書きを推敲し、文脈に合わせて誤認識を修正したり、変更を取り消したりできます。",
-      "de": "Überarbeite Diktate und Entwürfe im Eingabefeld, korrigiere falsch erkannte Wörter im Kontext und mache Änderungen rückgängig.",
-      "es": "Revisa dictados y borradores en el campo de texto, corrige errores de transcripción según el contexto y deshaz cambios.",
-      "fr": "Révisez dictées et brouillons dans le champ de saisie, corrigez les erreurs de transcription selon le contexte et annulez les modifications.",
-      "pt": "Revise ditados e rascunhos no campo de texto, corrija erros de transcrição pelo contexto e desfaça alterações.",
-      "ru": "Правьте диктовки и черновики в поле ввода, исправляйте ошибки распознавания с учётом контекста и отменяйте изменения."
+      "en": "Refine dictation manually or automatically with Apple on device or a DSH model you select.",
+      "zh": "用 Apple 端侧或选定的 DSH 模型手动或自动润色听写，随时对照原话。",
+      "ja": "Apple のオンデバイスモデルまたは選択した DSH モデルで音声入力を手動または自動で推敲します。",
+      "de": "Überarbeite Diktate manuell oder automatisch mit Apple auf dem Gerät oder einem ausgewählten DSH-Modell.",
+      "es": "Revisa el dictado a mano o automáticamente con Apple en el dispositivo o el modelo de DSH que elijas.",
+      "fr": "Révisez vos dictées à la demande ou automatiquement avec Apple sur l’appareil ou le modèle DSH de votre choix.",
+      "pt": "Revise o ditado manual ou automaticamente com a Apple no dispositivo ou um modelo do DSH à sua escolha.",
+      "ru": "Редактируйте диктовку вручную или автоматически с помощью модели Apple на устройстве или выбранной модели DSH."
+    }
+  },
+  "glossary": {
+    "title": {
+      "en": "Draft glossary",
+      "zh": "草稿术语校对",
+      "ja": "下書きの用語チェック",
+      "de": "Begriffe im Entwurf",
+      "es": "Glosario de borradores",
+      "fr": "Glossaire du brouillon",
+      "pt": "Glossário de rascunhos",
+      "ru": "Термины в черновике"
+    },
+    "description": {
+      "en": "Check terms locally as you type, paste or dictate and choose which suggestions to apply.",
+      "zh": "本地检查键入、粘贴或听写的术语，确认后才修改草稿。",
+      "ja": "入力、貼り付け、音声入力した用語を端末内で確認し、選んだ修正だけを適用します。",
+      "de": "Prüft getippte, eingefügte und diktierte Begriffe lokal und übernimmt nur bestätigte Änderungen.",
+      "es": "Revisa localmente los términos escritos, pegados o dictados y elige qué correcciones aplicar.",
+      "fr": "Vérifiez localement les termes saisis, collés ou dictés et choisissez les corrections à appliquer.",
+      "pt": "Verifique localmente termos digitados, colados ou ditados e escolha as correções a aplicar.",
+      "ru": "Проверяйте введённые, вставленные и продиктованные термины локально и выбирайте исправления."
     }
   }
 }
