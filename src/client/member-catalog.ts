@@ -1159,14 +1159,14 @@ export const MEMBER_CATALOG: Record<Leaf, Record<'title' | 'description', Record
       "ru": "Правка диктовки"
     },
     "description": {
-      "en": "Refine dictation manually or automatically with Apple on device or a DSH model you select.",
-      "zh": "用 Apple 端侧或选定的 DSH 模型手动或自动润色听写，随时对照原话。",
-      "ja": "Apple のオンデバイスモデルまたは選択した DSH モデルで音声入力を手動または自動で推敲します。",
-      "de": "Überarbeite Diktate manuell oder automatisch mit Apple auf dem Gerät oder einem ausgewählten DSH-Modell.",
-      "es": "Revisa el dictado a mano o automáticamente con Apple en el dispositivo o el modelo de DSH que elijas.",
-      "fr": "Révisez vos dictées à la demande ou automatiquement avec Apple sur l’appareil ou le modèle DSH de votre choix.",
-      "pt": "Revise o ditado manual ou automaticamente com a Apple no dispositivo ou um modelo do DSH à sua escolha.",
-      "ru": "Редактируйте диктовку вручную или автоматически с помощью модели Apple на устройстве или выбранной модели DSH."
+      "en": "Refine dictation manually or automatically with a local model or a model from DSH.",
+      "zh": "选用本机或 DSH 模型，手动或自动润色听写，随时对照原话。",
+      "ja": "ローカルモデルまたは DSH のモデルで音声入力を手動または自動で推敲します。",
+      "de": "Überarbeite Diktate manuell oder automatisch mit einem lokalen Modell oder einem DSH-Modell.",
+      "es": "Revisa el dictado a mano o automáticamente con un modelo local o de DSH.",
+      "fr": "Révisez vos dictées à la demande ou automatiquement avec un modèle local ou un modèle DSH.",
+      "pt": "Revise o ditado manual ou automaticamente com um modelo local ou do DSH.",
+      "ru": "Редактируйте диктовку вручную или автоматически с помощью локальной модели или модели DSH."
     }
   },
   "glossary": {
@@ -1189,6 +1189,28 @@ export const MEMBER_CATALOG: Record<Leaf, Record<'title' | 'description', Record
       "fr": "Vérifiez localement les termes saisis, collés ou dictés et choisissez les corrections à appliquer.",
       "pt": "Verifique localmente termos digitados, colados ou ditados e escolha as correções a aplicar.",
       "ru": "Проверяйте введённые, вставленные и продиктованные термины локально и выбирайте исправления."
+    }
+  },
+  "localModels": {
+    "title": {
+      "en": "Local Instruct Models",
+      "zh": "本地指令模型",
+      "ja": "ローカル指示追従モデル",
+      "de": "Lokale Instruct-Modelle",
+      "es": "Modelos locales de seguimiento de instrucciones",
+      "fr": "Modèles locaux de suivi d’instructions",
+      "pt": "Modelos locais de seguimento de instruções",
+      "ru": "Локальные модели для выполнения инструкций"
+    },
+    "description": {
+      "en": "Download small models from Hugging Face for offline use exclusively with Dictation refinement.",
+      "zh": "从 Hugging Face 下载小模型，专供「口述润色」在本地处理听写文本。",
+      "ja": "「口述の推敲」専用の小型モデルを Hugging Face からダウンロードし、ローカルで使えます。",
+      "de": "Kleine Modelle von Hugging Face herunterladen und lokal ausschließlich für „Diktat überarbeiten“ verwenden.",
+      "es": "Descarga de Hugging Face modelos pequeños de uso local exclusivo para la revisión del dictado.",
+      "fr": "Téléchargez depuis Hugging Face de petits modèles locaux réservés à la révision de la dictée.",
+      "pt": "Baixe do Hugging Face modelos pequenos para uso local exclusivo na revisão do ditado.",
+      "ru": "Скачайте с Hugging Face небольшие локальные модели, предназначенные только для правки диктовки."
     }
   }
 }

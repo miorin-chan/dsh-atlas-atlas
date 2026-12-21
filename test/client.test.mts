@@ -180,7 +180,7 @@ test('topic order and disclosures keep shared members on one row while showing a
       assert.ok(button(leaf, topic).props['aria-label'].includes(LABELS.zh[`${topic}Name`]))
     }
   }
-  assert.equal(leaves().length, 54)
+  assert.equal(leaves().length, 55)
   assert.deepEqual(leaves(), topics.flatMap(topic => [...groups[`topic:${topic}`]]))
   assert.deepEqual(leaves().sort(), Object.keys(catalog).sort())
   const summary = row('counts').findByProps({ 'data-sources': '' }).children.join('')
@@ -262,7 +262,7 @@ for (const id of topics) test(`${id} master respects defaults and only installs 
   const changes = selected.map(leaf => ({ leaf, owner, demand: 'run', revision: leaf === shared ? 2 : 0 }))
   const installs = selected.filter(leaf => leaf !== shared).map(leaf => `@miorin/${catalog[leaf]}`)
   if (shared) assert.equal(installs.length, changes.length - 1)
-  for (const optional of ['whale', 'iceberg', 'resonance', 'collapsed', 'skin', 'brand', 'swap', 'hideAccount', 'qwen', 'glossary'] as const) {
+  for (const optional of ['whale', 'iceberg', 'resonance', 'collapsed', 'skin', 'brand', 'swap', 'hideAccount', 'qwen', 'glossary', 'localModels'] as const) {
     assert.ok(!selected.includes(optional))
   }
   source.respond = cmd => cmd.action === 'preview'
@@ -312,6 +312,8 @@ test('native voice input is required for Qwen activation but not for keeping it 
   assert.equal(button('dictation', 'voice').props.disabled, false)
   assert.equal(button('glossary', 'voice').props.disabled, false)
   assert.equal(button('glossary', 'run').props.disabled, false)
+  assert.equal(button('localModels', 'voice').props.disabled, false)
+  assert.equal(button('localModels', 'run').props.disabled, false)
   assert.equal(button('qwen', 'voice').props.disabled, true)
   assert.equal(button('qwen', 'run').props.disabled, true)
   assert.equal(button('qwen', 'keep').props.disabled, false)

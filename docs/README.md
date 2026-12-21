@@ -36,16 +36,17 @@
 `scenario:focus` 下的 `collapsed` 单独显示为「启动布局」，设置页批选「快速找回会话」时跳过它。
 `scenario:projects`、`scenario:files` 和 `scenario:background` 保留各自的成员。
 
-`scenario:habits` 支持独立请求语音主题的 `qwen`、`dictation` 和 `glossary`，也可请求 `quick`、`activity` 和 `jobs`。
+`scenario:habits` 支持独立请求语音主题的 `qwen`、`dictation`、`glossary` 和 `localModels`，
+也可请求 `quick`、`activity` 和 `jobs`。
 这三项分别与找回会话或后台场景共用安装，按来源单独记录修订。
-五个来源合计可请求 53 个不同成员。
+五个来源合计可请求 54 个不同成员。
 `swap` 只提供管理入口，任何设置来源提交这一项都会被拒绝。
 
 原生语音输入服务不可用时，`qwen` 条目标记 `needsVoiceInput: true`。
 需要安装并启动或直接启动识别服务时，预览和应用均返回 HTTP 409 和 `voiceRequired`，整批请求都不写入。
 若在安装后、启动前失去服务，宿主保留已写入的请求和停用的安装，返回反向更改与失败进度，等待用户重试。
-启动 `dictation`、`glossary` 或仅保留 `qwen` 安装均不要求语音输入服务。
-三项使用独立包名，语音主题只默认请求 `dictation`。
+启动 `dictation`、`glossary`、`localModels` 或仅保留 `qwen` 安装均不要求语音输入服务。
+四项使用独立包名，语音主题只默认请求 `dictation`。
 设置页和主题各自保留请求，模型和术语授权由源插件维护。
 
 GET 返回实际状态和各来源的请求，首次识别直装成员时按原状记录用户请求。
@@ -89,7 +90,7 @@ POST 接受预览、应用、单项重试、取消后续步骤、继续批次，
 宿主按[独立成员目录](../src/lib/requests.ts)读取安装信息，
 用[预览逻辑](../src/lib/versions.ts)筛选当前配置档的注册表安装，最多同时查询四项。
 本地链接、Git 来源、手动覆盖、归属不明、没有请求或已有未完成操作的成员会列出跳过原因。
-ACP、自定义服务宿主和 Qwen 语音识别缺少统一的空闲检测，启用时跳过以保护任务。
+ACP、自定义服务宿主、Qwen 语音识别和本地指令模型缺少统一的空闲检测，启用时跳过以保护任务或推理进程。
 
 [版本选择](../src/lib/alignment.ts)优先采用当前 DSH 版本线的标签，其次在活跃标签中选择兼容版本。
 核对清单中的包名、版本和 DSH 包声明，排除已弃用版本。

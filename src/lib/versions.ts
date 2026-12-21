@@ -39,7 +39,7 @@ function candidate(item: Item, actual: Inventory, saved: Saved, resume?: Journal
   const incompatible = before.incompatible && item.status === 'unverified'
   if ((!missing && !incompatible && item.status !== 'satisfied') || before.active !== Object.values(item.requests).includes('run')) return skip('override')
   // These providers own jobs, service processes or model sessions, with no stable idle check.
-  if (before.active && ['acp', 'byo', 'qwen'].includes(leaf)) return skip('service')
+  if (before.active && ['acp', 'byo', 'qwen', 'localModels'].includes(leaf)) return skip('service')
   return { leaf, from, kind: 'candidate' as const, before, missing }
 }
 

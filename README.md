@@ -4,8 +4,8 @@
 
 Open **Plugins → Modules** to search independent plugins and compare requests to keep
 or run them with their actual state.
-Settings shows all 54 plugins from the nine topics.
-You can select 53 directly. **Flipped sidebars** has a link to its management options.
+Settings shows all 55 plugins from the nine topics.
+You can select 54 directly. **Flipped sidebars** has a link to its management options.
 The unpublished manager 0.2.12 requires `@miorin/dsh-atlas-profile@0.1.5` for Settings.
 Install only the manager. It supplies the matching Settings plugin.
 Reload open windows after updating. This pair is incompatible with older aggregate bundles.
@@ -20,7 +20,8 @@ Session selects all 14 members. List selects nine and leaves Whale post off unti
 Voice selects only **Dictation refinement** by default.
 It works with any speech engine.
 For local terminology suggestions on typed or pasted text, select **Draft glossary** alone.
-This works even with Voice input turned off.
+For offline dictation refinement models, select **Local Instruct Models** and download weights in its plugin panel.
+Both work even with Voice input turned off.
 Sharing terms with a model requires a separate choice in Dictation refinement.
 To use Qwen3-ASR, first enable Voice input under **Plugins → Installed**.
 Choose Qwen3-ASR in Voice and prepare a model in the plugin's settings.

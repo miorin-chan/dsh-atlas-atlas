@@ -55,6 +55,7 @@ function batch(result: Result) {
 test('only explicit version review resolves eligible registry members, no writes or raw sources', async () => {
   const { rows, host, queries, writes, store } = fixture()
   rows.acp = installed('1.0.0')
+  rows.localModels = installed('1.0.0')
   rows.byo = { ...installed('1.0.0'), registry: false }
   rows.history = 'conflict'
   rows.counts = installed('1.0.0')
@@ -67,7 +68,7 @@ test('only explicit version review resolves eligible registry members, no writes
   const { token, rows: list } = await check(host)
   assert.deepEqual(list.map(r => [r.leaf, r.kind === 'skip' ? r.reason : r.kind]), [
     ['acp', 'service'], ['byo', 'local'], ['quick', 'upgrade'], ['history', 'unverified'], ['counts', 'incompatible'],
-    ['jobs', 'lookup'], ['whale', 'override'], ['preview', 'downgrade'], ['badge', 'current'],
+    ['jobs', 'lookup'], ['whale', 'override'], ['preview', 'downgrade'], ['badge', 'current'], ['localModels', 'service'],
   ])
   assert.deepEqual(queries, ['quick', 'counts', 'jobs', 'preview', 'badge'])
   assert.deepEqual(store.read(), before)
